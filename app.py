@@ -1148,7 +1148,7 @@ def knowledge_workspace() -> None:
                 for e in errs:
                     st.warning(e)
 
-        st.markdown("#### Curated Statutory Instruments (19 Primary Clauses)")
+        st.markdown(f"#### Curated Statutory Instruments ({len(reg['statutes'])} Primary Clauses)")
         st.dataframe(pd.DataFrame(reg["statutes"]), width="stretch", hide_index=True)
 
         inspect_choices = [f["Document"] for f in reg["files"]] + [s["ID"] for s in reg["statutes"]]

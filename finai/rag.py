@@ -71,6 +71,14 @@ SYNONYM_MAP = {
     "buyback": ["capital", "gains", "budget", "2026"],
     "freelancer": ["44ada", "presumptive", "50", "75"],
     "tds": ["194c", "194j", "194i", "deduction"],
+    "crypto": ["vda", "115bbh", "194s", "30"],
+    "vda": ["crypto", "115bbh", "194s", "30"],
+    "ims": ["invoice", "management", "gstr-2b", "accept", "reject"],
+    "amnesty": ["128a", "spl-01", "waiver", "248"],
+    "treds": ["msme", "43b", "cpse", "payment"],
+    "eway": ["e-way", "138", "50000"],
+    "ewb": ["e-way", "138", "50000"],
+    "nps": ["80ccd", "pension", "14"],
 }
 
 STATUTORY_CORPUS: list[dict[str, str]] = [
@@ -323,6 +331,403 @@ STATUTORY_CORPUS: list[dict[str, str]] = [
             "above Rs 1 crore business turnover unless under 44AD/44ADA presumptive thresholds. Advance tax is required if net tax exceeds Rs 10,000."
         ),
     },
+    {
+        "doc_id": "DOC_20",
+        "section_header": "TDS Section 194J - Professional and Technical Services Deduction Rates",
+        "act_title": "Income Tax Act, 1961 / Income Tax Act, 2025",
+        "topic_tags": "tds section 194j professional fees technical services 10 percent 2 percent ca fees consultant audit threshold",
+        "ay": "AY 2025-26 / 2026-27",
+        "source_url": "https://www.incometax.gov.in",
+        "body_text": (
+            "Section 194J mandates TDS deduction on fees for professional services (legal, medical, CA, engineering, architectural, consultancy) "
+            "at 10%, and at 2% for fees for technical services (FTS) or call-centre businesses, subject to statutory annual threshold limits."
+        ),
+    },
+    {
+        "doc_id": "DOC_21",
+        "section_header": "TDS Section 194C - Contractor Payments & Budget 2026 Manpower Supply Rule",
+        "act_title": "Finance Bill, 2026 / Income Tax Act, 2025",
+        "topic_tags": "tds section 194c contractor subcontractor manpower supply 1 percent 2 percent individual huf company budget 2026",
+        "ay": "Tax Year 2026-27",
+        "source_url": "https://pib.gov.in",
+        "body_text": (
+            "Section 194C levies TDS at 1% for payments to resident individual/HUF contractors and 2% for corporate/firm contractors above Rs 30,000 "
+            "single or Rs 1,00,000 aggregate annual threshold. Union Budget 2026-27 explicitly brought manpower supply services within the contractor "
+            "ambit under TDS rules to prevent rate disputes."
+        ),
+    },
+    {
+        "doc_id": "DOC_22",
+        "section_header": "TDS Section 194I and Section 194IB - Commercial & Residential Rent Deduction",
+        "act_title": "Income Tax Act, 1961 / Income Tax Act, 2025",
+        "topic_tags": "tds section 194i 194ib rent land building machinery 10 percent 2 percent 50000 monthly tenant",
+        "ay": "AY 2025-26 / 2026-27",
+        "source_url": "https://www.incometax.gov.in",
+        "body_text": (
+            "Section 194I mandates TDS at 10% on rent of land, building, or furniture and 2% on plant/machinery when annual rent exceeds the threshold. "
+            "Individuals/HUFs not subject to tax audit paying monthly rent above Rs 50,000 must deduct 2% TDS under Section 194IB."
+        ),
+    },
+    {
+        "doc_id": "DOC_23",
+        "section_header": "TDS Section 194H (2% Commission) and Section 194Q (0.1% Goods Purchase)",
+        "act_title": "Income Tax Act (Amended by Finance Act 2024/2025)",
+        "topic_tags": "tds section 194h commission brokerage 2 percent section 194q purchase of goods 0.1 percent 50 lakh turnover 10 crore",
+        "ay": "AY 2025-26 / 2026-27",
+        "source_url": "https://www.incometax.gov.in",
+        "body_text": (
+            "Section 194H TDS rate on commission or brokerage was reduced from 5% to 2%. Under Section 194Q, buyers with prior-year turnover "
+            "exceeding Rs 10 crore purchasing goods above Rs 50 lakh from a resident seller must deduct 0.1% TDS on the excess amount."
+        ),
+    },
+    {
+        "doc_id": "DOC_24",
+        "section_header": "TCS Section 206C(1G) - LRS Education/Medical (2%), Overseas Tour (2%) & Motor Cars",
+        "act_title": "Finance Bill, 2026 / Income Tax Act, 2025",
+        "topic_tags": "tcs section 206c lrs remittance education medical overseas tour package 2 percent luxury car 10 lakh budget 2026",
+        "ay": "Tax Year 2026-27",
+        "source_url": "https://www.indiabudget.gov.in",
+        "body_text": (
+            "Under Union Budget 2026-27 rationalizations, TCS under LRS for foreign education and medical treatment is reduced to 2%, TCS on "
+            "overseas tour program packages is reduced to a flat 2%, and TCS on scrap/minerals is 2%. Sale of motor vehicles above Rs 10 lakh attracts 1% TCS u/s 206C(1F)."
+        ),
+    },
+    {
+        "doc_id": "DOC_25",
+        "section_header": "Virtual Digital Assets (Crypto / NFT) - Section 115BBH (30% Tax) & Section 194S (1% TDS)",
+        "act_title": "Income Tax Act, 1961 / Income Tax Act, 2025",
+        "topic_tags": "crypto vda virtual digital assets bitcoin nft section 115bbh 30 percent tax section 194s 1 percent tds no loss setoff",
+        "ay": "AY 2025-26 / 2026-27",
+        "source_url": "https://www.incometax.gov.in",
+        "body_text": (
+            "Income from transfer of Virtual Digital Assets (cryptocurrency, NFTs) is taxed at a flat 30% plus 4% cess under Section 115BBH without "
+            "any deduction except cost of acquisition; VDA losses cannot be set off against other income or carried forward. Section 194S mandates 1% TDS on VDA transfers."
+        ),
+    },
+    {
+        "doc_id": "DOC_26",
+        "section_header": "NPS Retirement Deductions - Section 80CCD(1B) (Rs 50K) & Employer 80CCD(2) (14% New Regime)",
+        "act_title": "Income Tax Act, 1961 / Finance (No. 2) Act, 2024",
+        "topic_tags": "nps national pension system section 80ccd 1b 50000 80ccd 2 employer contribution 14 percent new tax regime allowed",
+        "ay": "AY 2025-26 / 2026-27",
+        "source_url": "https://www.incometax.gov.in",
+        "body_text": (
+            "Section 80CCD(2) allows salaried employees under the default New Tax Regime (Section 115BAC) to deduct employer NPS contributions up to "
+            "14% of basic + DA (10% under Old Regime). Additional Rs 50,000 employee contribution under Section 80CCD(1B) is allowed exclusively in the Old Regime."
+        ),
+    },
+    {
+        "doc_id": "DOC_27",
+        "section_header": "MSME Delayed Payment Disallowance (Section 43B(h)) & Mandatory CPSE TReDS Settlement (2026)",
+        "act_title": "Income Tax Act & Ministry of MSME Policy (2026)",
+        "topic_tags": "msme section 43bh 43b h delayed payment 15 days 45 days udyam micro small enterprise treds invoice discounting 2026",
+        "ay": "AY 2025-26 / 2026-27",
+        "source_url": "https://pib.gov.in",
+        "body_text": (
+            "Under Section 43B(h), sums payable to registered Micro and Small Enterprises beyond the 15-day (no agreement) or 45-day (written agreement) "
+            "MSMED Act limit are disallowed as business expenses in that year and allowed only on actual payment. Budget 2026-27 further mandated CPSEs to settle MSME invoices via TReDS."
+        ),
+    },
+    {
+        "doc_id": "DOC_28",
+        "section_header": "ITR Return Forms (ITR-1 to ITR-4) & Updated Return Form ITR-U (Section 139(8A))",
+        "act_title": "Income Tax Portal / Finance Act 2025-26",
+        "topic_tags": "itr 1 sahaj itr 2 itr 3 itr 4 sugam itr u updated return section 139 8a due date july 31",
+        "ay": "AY 2025-26 / 2026-27",
+        "source_url": "https://www.incometax.gov.in",
+        "body_text": (
+            "ITR-1 (Sahaj) covers residents with salary, one house property, other sources up to Rs 50L and small LTCG u/s 112A. ITR-2 covers capital gains "
+            "and multiple properties; ITR-3 covers business/F&O; ITR-4 (Sugam) covers 44AD/44ADA presumptive taxpayers. Section 139(8A) permits filing ITR-U updated returns with additional tax."
+        ),
+    },
+    {
+        "doc_id": "DOC_29",
+        "section_header": "Capital Gains Rollover Exemptions - Section 54, Section 54F & Section 54EC Bonds",
+        "act_title": "Income Tax Act, 1961 / Income Tax Act, 2025",
+        "topic_tags": "capital gains exemption section 54 54f 54ec residential house reinvestment 10 crore cgas bonds 50 lakh",
+        "ay": "AY 2025-26 / 2026-27",
+        "source_url": "https://www.incometax.gov.in",
+        "body_text": (
+            "Section 54 exempts LTCG on residential property reinvested in another residential house (up to Rs 10 crore cap) within 1 year before or "
+            "2 years after sale (3 years for construction). Section 54F grants exemption on non-house long-term assets (like shares) reinvested in a residential house. Section 54EC exempts up to Rs 50L invested in NHAI/REC bonds within 6 months."
+        ),
+    },
+    {
+        "doc_id": "DOC_30",
+        "section_header": "Advance Tax Schedule & Penal Interest (Sections 208, 211, 234B, 234C)",
+        "act_title": "Income Tax Act, 1961 / Income Tax Act, 2025",
+        "topic_tags": "advance tax installments june 15 september 15 december 15 march 15 section 208 211 234b 234c 1 percent interest",
+        "ay": "AY 2025-26 / 2026-27",
+        "source_url": "https://www.incometax.gov.in",
+        "body_text": (
+            "Taxpayers with estimated net tax liability of Rs 10,000 or more must pay Advance Tax in four quarterly installments: 15% by June 15, "
+            "45% by September 15, 75% by December 15, and 100% by March 15 (presumptive 44AD/44ADA taxpayers pay 100% by March 15). Shortfalls trigger 1% monthly interest u/s 234B and 234C."
+        ),
+    },
+    {
+        "doc_id": "DOC_31",
+        "section_header": "House Property Income, Municipal Tax, 30% Standard Deduction & Let-Out Interest",
+        "act_title": "Income Tax Act (Section 23 & Section 24)",
+        "topic_tags": "rental income let out house property section 23 24a 30 percent standard deduction municipal tax loss setoff 2 lakh",
+        "ay": "AY 2025-26 / 2026-27",
+        "source_url": "https://www.incometax.gov.in",
+        "body_text": (
+            "For let-out property, Net Annual Value (rent minus municipal taxes paid) receives a flat 30% standard deduction u/s 24(a) plus full actual "
+            "home loan interest u/s 24(b) under both regimes (though loss set-off against salary is disallowed under New Regime Section 115BAC)."
+        ),
+    },
+    {
+        "doc_id": "DOC_32",
+        "section_header": "Education Loan (Sec 80E), Savings/Senior Interest (80TTA/80TTB) & Donations (80G)",
+        "act_title": "Income Tax Act (Old Regime Chapter VI-A)",
+        "topic_tags": "section 80e education loan interest 80tta 10000 80ttb 50000 senior citizen fd interest 80g charity donation",
+        "ay": "AY 2025-26 / 2026-27",
+        "source_url": "https://www.incometax.gov.in",
+        "body_text": (
+            "Under the Old Regime: Section 80E allows 100% education loan interest deduction for up to 8 years; Section 80TTA exempts Rs 10,000 savings interest; "
+            "Section 80TTB exempts Rs 50,000 savings/FD interest for resident senior citizens; Section 80G provides 50%/100% deduction for approved donations."
+        ),
+    },
+    {
+        "doc_id": "DOC_33",
+        "section_header": "Residential Status Rules (Section 6) - Resident (ROR), RNOR & Non-Resident (NRI)",
+        "act_title": "Income Tax Act, 1961 / Income Tax Act, 2025",
+        "topic_tags": "residential status section 6 nri ror rnor 182 days 60 days 120 days deemed resident global income",
+        "ay": "AY 2025-26 / 2026-27",
+        "source_url": "https://www.incometax.gov.in",
+        "body_text": (
+            "An individual is Resident in India if present for >=182 days in the year (or >=60 days in the year and >=365 days in prior 4 years; relaxed to 182/120 days "
+            "for Indian citizens visiting/working abroad). ROR pays tax on global income; NRIs and RNORs pay tax only on Indian-sourced/received income."
+        ),
+    },
+    {
+        "doc_id": "DOC_34",
+        "section_header": "Budget 2026 Direct Tax Relief - MACT Interest Exemption & Automated Lower TDS Certificates",
+        "act_title": "Finance Bill, 2026 (Union Budget 2026-27)",
+        "topic_tags": "mact motor accident claims tribunal interest exempt tds lower nil deduction certificate rule based automated budget 2026",
+        "ay": "Tax Year 2026-27",
+        "source_url": "https://pib.gov.in",
+        "body_text": (
+            "Union Budget 2026-27 exempted Motor Accidents Claims Tribunal (MACT) interest awarded to natural persons from both income tax and TDS, "
+            "and introduced a rule-based automated digital workflow for small taxpayers to obtain lower/nil TDS deduction certificates."
+        ),
+    },
+    {
+        "doc_id": "DOC_35",
+        "section_header": "Budget 2026 Capital Markets - Single-Window Forms 15G/15H & 0.05% Futures STT",
+        "act_title": "Finance Bill, 2026 (Union Budget 2026-27)",
+        "topic_tags": "form 15g 15h single window depository stt futures 0.05 percent dividend tds exemption budget 2026",
+        "ay": "Tax Year 2026-27",
+        "source_url": "https://www.indiabudget.gov.in",
+        "body_text": (
+            "Budget 2026-27 enabled single-window filing of Forms 15G and 15H directly with depositories for dividends and bond interest across multiple issuers, "
+            "while revising Securities Transaction Tax (STT) on equity futures contracts to 0.05%."
+        ),
+    },
+    {
+        "doc_id": "DOC_36",
+        "section_header": "Invoice Management System (IMS) - Accept, Reject & Pending Actions Before GSTR-2B",
+        "act_title": "GSTN Portal Advisory & GST Council Process Reform (2025-2026)",
+        "topic_tags": "ims invoice management system accept reject pending deemed acceptance gstr 2b gstr 3b table 4",
+        "ay": "FY 2025-26 / 2026-27",
+        "source_url": "https://www.gst.gov.in",
+        "body_text": (
+            "The GSTN Invoice Management System (IMS) lets buyers Accept, Reject, or mark Pending each supplier inward invoice before monthly GSTR-2B generation. "
+            "Accepted/no-action (deemed accepted) invoices populate GSTR-2B and GSTR-3B Table 4 ITC; Rejected invoices alert suppliers to amend via GSTR-1A."
+        ),
+    },
+    {
+        "doc_id": "DOC_37",
+        "section_header": "Form GSTR-1A - Pre-3B Outward Supply Amendment & Rectification Window",
+        "act_title": "CGST Rules & GSTN Advisory",
+        "topic_tags": "gstr 1a gstr-1a outward supply correction amendment table 3.1 gstr 3b 11th to 20th",
+        "ay": "FY 2025-26 / 2026-27",
+        "source_url": "https://www.gst.gov.in",
+        "body_text": (
+            "Form GSTR-1A provides an optional amendment window between filing GSTR-1 (11th) and filing GSTR-3B (20th) to add omitted outward invoices "
+            "or rectify GSTIN/taxable value errors in the same tax period so liability auto-populates accurately in GSTR-3B."
+        ),
+    },
+    {
+        "doc_id": "DOC_38",
+        "section_header": "Section 128A GST Amnesty Scheme & CBIC Circular 248/05/2025-GST (SPL-01 / SPL-02)",
+        "act_title": "CGST Act, 2017 & CBIC Circular 248/05/2025-GST",
+        "topic_tags": "section 128a amnesty waiver interest penalty section 73 spl 01 spl 02 circular 248 05 2025 drc 03 gstr 3b",
+        "ay": "FY 2017-18 to 2019-20",
+        "source_url": "https://cbic-gst.gov.in",
+        "body_text": (
+            "Section 128A read with Rule 164 waives interest and penalties on non-fraud Section 73 tax demands for FY 2017-18 to 2019-20 upon full principal payment "
+            "and application in Forms SPL-01/SPL-02. Circular 248/05/2025-GST clarified eligibility even where principal tax was discharged via GSTR-3B instead of DRC-03."
+        ),
+    },
+    {
+        "doc_id": "DOC_39",
+        "section_header": "Reverse Charge Mechanism (RCM) - Section 9(3)/9(4), Rule 86D & Cash Payment Mandate",
+        "act_title": "CGST Act, 2017 & GST Council Reforms",
+        "topic_tags": "rcm reverse charge mechanism section 9 3 gta advocate legal sponsorship electronic rcm statement rule 86d cash ledger",
+        "ay": "FY 2025-26 / 2026-27",
+        "source_url": "https://cbic-gst.gov.in",
+        "body_text": (
+            "Under Sections 9(3) and 9(4), recipients pay GST under Reverse Charge Mechanism (RCM) on notified supplies (such as GTA services at 5%, advocate legal services, "
+            "sponsorships, and commercial rent from unregistered persons) strictly in cash via Electronic Cash Ledger, tracked via Electronic RCM Statement, before claiming ITC."
+        ),
+    },
+    {
+        "doc_id": "DOC_40",
+        "section_header": "Place of Supply Rules - Sections 10 & 12 IGST Act (CGST+SGST vs IGST Split)",
+        "act_title": "Integrated Goods and Services Tax (IGST) Act, 2017",
+        "topic_tags": "place of supply igst act section 10 goods section 12 services intrastate interstate supplier location",
+        "ay": "FY 2025-26 / 2026-27",
+        "source_url": "https://cbic-gst.gov.in",
+        "body_text": (
+            "Under Sections 10 (goods) and 12 (services) of the IGST Act, if supplier location and place of supply fall in the same State/UT, the supply is intra-state "
+            "(CGST + SGST); if in different States/UTs or SEZ/exports, it is inter-state (IGST). Delivery termination or recipient billing state governs standard B2B supplies."
+        ),
+    },
+    {
+        "doc_id": "DOC_41",
+        "section_header": "Composition Levy Scheme - Section 10 CGST Act (1%, 5% & 6% Flat Turnover Tax)",
+        "act_title": "CGST Act, 2017 (Section 10 & CMP-08)",
+        "topic_tags": "composition scheme section 10 gst 1.5 crore 1 percent 5 percent 6 percent cmp 08 no itc bill of supply",
+        "ay": "FY 2025-26 / 2026-27",
+        "source_url": "https://cbic-gst.gov.in",
+        "body_text": (
+            "Small businesses up to Rs 1.5 crore turnover (Rs 75L in special category states) may opt into Composition Scheme u/s 10 paying 1% (traders/manufacturers) or "
+            "5% (restaurants), while small service providers up to Rs 50L pay 6% u/s 10(2A). Composition taxpayers issue a Bill of Supply and cannot collect GST or claim ITC."
+        ),
+    },
+    {
+        "doc_id": "DOC_42",
+        "section_header": "E-Way Bill Compliance - Rule 138 CGST Rules (Rs 50,000 Consignment Threshold)",
+        "act_title": "CGST Rules, 2017 (Rule 138)",
+        "topic_tags": "e-way bill ewb rule 138 50000 consignment value part a part b vehicle number validity 200 km",
+        "ay": "FY 2025-26 / 2026-27",
+        "source_url": "https://cbic-gst.gov.in",
+        "body_text": (
+            "Rule 138 mandates an electronic E-Way Bill (EWB-01) for movement of goods exceeding Rs 50,000 consignment value (Part A for invoice/HSN, Part B for vehicle details). "
+            "Standard validity is 1 day per 200 km (20 km for over-dimensional cargo). Missing EWB attracts Section 129 detention penalties."
+        ),
+    },
+    {
+        "doc_id": "DOC_43",
+        "section_header": "ITC Time Limit (Section 16(4) Nov 30 Cutoff) & GST Credit/Debit Notes (Section 34)",
+        "act_title": "CGST Act, 2017 (Sections 16(4) & 34)",
+        "topic_tags": "section 16 4 time limit itc november 30 credit note debit note section 34 annual return",
+        "ay": "FY 2025-26 / 2026-27",
+        "source_url": "https://cbic-gst.gov.in",
+        "body_text": (
+            "Under Section 16(4), ITC for any invoice or debit note must be claimed in GSTR-3B on or before November 30 following the end of the financial year (or annual return filing, "
+            "whichever is earlier). Under Section 34, outward Credit Notes reducing tax liability follow the same November 30 deadline."
+        ),
+    },
+    {
+        "doc_id": "DOC_44",
+        "section_header": "Annual Return (GSTR-9) & GSTR-9C Reconciliation - Circular 246/03/2025-GST",
+        "act_title": "CBIC Circular No. 246/03/2025-GST & CGST Section 44",
+        "topic_tags": "gstr 9 gstr 9c annual return reconciliation 2 crore 5 crore circular 246 03 2025 late fee section 47",
+        "ay": "FY 2024-25 / 2025-26",
+        "source_url": "https://cbic-gst.gov.in",
+        "body_text": (
+            "GSTR-9 Annual Return is optional for aggregate turnover up to Rs 2 crore, while self-certified GSTR-9C reconciliation statement is mandatory above Rs 5 crore. "
+            "CBIC Circular 246/03/2025-GST clarified late fee applicability under Section 47 when GSTR-9 is filed on time while GSTR-9C is furnished belatedly."
+        ),
+    },
+    {
+        "doc_id": "DOC_45",
+        "section_header": "Unified Adjudication Section 74A & Voluntary Payment Form DRC-03",
+        "act_title": "CGST Act, 2017 (Section 74A inserted via Finance (No. 2) Act, 2024)",
+        "topic_tags": "section 74a section 73 74 show cause notice drc 03 drc 03a voluntary tax penalty 42 months",
+        "ay": "FY 2024-25 onwards",
+        "source_url": "https://cbic-gst.gov.in",
+        "body_text": (
+            "From FY 2024-25 onwards, Section 74A merges Sections 73 (non-fraud) and 74 (fraud) into a unified determination timeline (notice within 42 months from annual return due date), "
+            "retaining differentiated penalties and allowing penalty-free closure on voluntary tax+interest payment via Form GST DRC-03 before/within 60 days of notice."
+        ),
+    },
+    {
+        "doc_id": "DOC_46",
+        "section_header": "Zero-Rated Exports & SEZ Supplies - Section 16 IGST Act (LUT vs IGST Refund)",
+        "act_title": "IGST Act, 2017 (Section 16 & Rule 96A)",
+        "topic_tags": "zero rated supply export lut letter of undertaking rfd 11 igst refund sez software export ites",
+        "ay": "FY 2025-26 / 2026-27",
+        "source_url": "https://cbic-gst.gov.in",
+        "body_text": (
+            "Exports of goods/services and supplies to SEZ units/developers are zero-rated u/s 16 IGST Act. Exporters may supply without tax under an annual Letter of Undertaking (LUT, Form RFD-11) "
+            "and claim unutilized ITC refund u/s 54, or pay IGST and claim refund (for notified categories)."
+        ),
+    },
+    {
+        "doc_id": "DOC_47",
+        "section_header": "CBIC Circulars 244, 245, 247 & 250/2025-GST - Co-Insurance, Services & CAA Orders",
+        "act_title": "CBIC Circulars 2025-GST Series",
+        "topic_tags": "circular 244 245 247 250 2025 gst coinsurance reinsurance dggi caa common adjudicating authority",
+        "ay": "FY 2025-26",
+        "source_url": "https://cbic-gst.gov.in",
+        "body_text": (
+            "2025 CBIC Circulars clarified GST treatment across key sectors: Circular 244 regularized co-insurance/reinsurance commissions; Circulars 245 & 247 operationalized 55th Council clarifications "
+            "on penal charges and vouchers; Circular 250/07/2025-GST standardized appellate review authorities for Common Adjudicating Authority (CAA) orders on DGGI notices."
+        ),
+    },
+    {
+        "doc_id": "DOC_48",
+        "section_header": "Mandatory GST Registration (Sec 24), Aadhaar Authentication & Small E-Commerce Sellers",
+        "act_title": "CGST Act (Sec 22/24) & 57th GST Council Reform (Oct 2026)",
+        "topic_tags": "section 24 compulsory registration ecommerce operator meesho amazon aadhaar authentication small seller threshold",
+        "ay": "FY 2026-27",
+        "source_url": "https://pib.gov.in",
+        "body_text": (
+            "Section 24 lists cases requiring compulsory registration regardless of threshold (inter-state taxable goods, RCM payers, e-commerce operators u/s 52). Following the 56th/57th GST Council, "
+            "small intra-state goods sellers via e-commerce portals up to threshold turnover and automated risk-based registration timelines were streamlined."
+        ),
+    },
+    {
+        "doc_id": "DOC_49",
+        "section_header": "GST TDS (Section 51 @ 2%) & E-Commerce TCS (Section 52 @ 0.5%)",
+        "act_title": "CGST Act, 2017 (Sections 51 & 52)",
+        "topic_tags": "gst tds section 51 2 percent 2.5 lakh government contract ecommerce tcs section 52 0.5 percent gstr 7 gstr 8",
+        "ay": "FY 2025-26 / 2026-27",
+        "source_url": "https://cbic-gst.gov.in",
+        "body_text": (
+            "Section 51 requires government departments and PSUs to deduct 2% GST TDS (1% CGST + 1% SGST or 2% IGST) on taxable contracts exceeding Rs 2,50,000 and file GSTR-7. "
+            "Section 52 requires e-commerce operators to collect 0.5% TCS (reduced from 1%) on net taxable supplies and report in GSTR-8."
+        ),
+    },
+    {
+        "doc_id": "DOC_50",
+        "section_header": "Blocked ITC on Construction & Works Contract Services - Section 17(5)(c) & 17(5)(d)",
+        "act_title": "CGST Act, 2017 (Section 17(5)(c)-(d))",
+        "topic_tags": "section 17 5 c d works contract immovable property construction repairs capitalized plant machinery",
+        "ay": "FY 2025-26 / 2026-27",
+        "source_url": "https://cbic-gst.gov.in",
+        "body_text": (
+            "Section 17(5)(c) blocks ITC on works contract services for construction of immovable property (except plant & machinery or further supply of works contract), "
+            "and Section 17(5)(d) blocks goods/services received on own account for constructing immovable property when capitalized in books."
+        ),
+    },
+    {
+        "doc_id": "DOC_51",
+        "section_header": "180-Day Vendor Payment Rule (Rule 37) & Rule 42/43 Exempt Supply ITC Reversal",
+        "act_title": "CGST Rules, 2017 (Rules 37, 42 & 43)",
+        "topic_tags": "rule 37 180 days vendor payment itc reversal interest rule 42 rule 43 exempt taxable proportionate credit",
+        "ay": "FY 2025-26 / 2026-27",
+        "source_url": "https://cbic-gst.gov.in",
+        "body_text": (
+            "Under the second proviso to Section 16(2) read with Rule 37, a buyer who fails to pay supplier invoice value + GST within 180 days from invoice date must reverse ITC "
+            "claimed with 18% interest in GSTR-3B (re-claimable once paid). Rules 42 & 43 govern proportionate reversal of common ITC used for both taxable and exempt supplies."
+        ),
+    },
+    {
+        "doc_id": "DOC_52",
+        "section_header": "Electronic Cash/Credit Ledgers (Sec 49), Rule 61(1A) & 72-Month Retention (Sec 36)",
+        "act_title": "CGST Act, 2017 (Sections 36 & 49) & Audit Standards",
+        "topic_tags": "electronic cash ledger credit ledger liability register section 49 section 36 72 months 6 years audit trail books",
+        "ay": "FY 2025-26 / 2026-27",
+        "source_url": "https://cbic-gst.gov.in",
+        "body_text": (
+            "Section 49 establishes Electronic Cash, Credit, and Liability Ledgers on the portal, with Rule 61(1A) tightening automated GSTR-1/1A to GSTR-3B outflow alignment. "
+            "Under Section 36, registered taxpayers must retain tax invoices, ledgers, and audit trails for 72 months (6 years) from the due date of the annual return."
+        ),
+    },
 ]
 
 _EMBEDDER = None
@@ -436,7 +841,8 @@ def _extract_file_chunks(path: Path) -> list[dict[str, str]]:
 
 
 def _conn() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0)
+    conn.execute("PRAGMA journal_mode=WAL")
     conn.execute(
         """CREATE VIRTUAL TABLE IF NOT EXISTS rag_chunks USING fts5(
             doc_id, section_header, act_title, topic_tags, ay, source_url, body_text,

@@ -46,4 +46,4 @@ Append-Only SQLite Record + SHA-256 Hash Chain (verify_chain) + CSV / Tally XML 
 
 ## Dataset Version
 
-Current: `2026.12` — includes **31 HSN/SAC rate records** across **29 unique codes** (covering pre/post GST 2.0 transitions), **19 curated statutory instruments**, and **8 downloaded official public documents** in `rag_docs/`.
+Current: `2026.12` — includes **31 HSN/SAC rate records** across **29 unique codes** (covering pre/post GST 2.0 transitions), **52 curated statutory instruments**, and **16 downloaded official public documents** in `rag_docs/` (**68 total documents**).

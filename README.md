@@ -12,9 +12,9 @@ An offline-first, neuro-symbolic Indian finance, income tax, and GST assistant c
 - Grounds local **Ollama (`qwen2.5:3b`)** explanations on retrieved clauses + verified math (or runs cleanly in deterministic + RAG mode if Ollama is off).
 - Shows expandable **"Why This Answer?"** proof with retrieved chunks, retrieval latency, guardrail checks, and SHA-256 audit hash.
 
-### 📚 Offline Hybrid RAG (`finai/rag.py`, `rag_docs/`)
-- Pre-indexed curated corpus covering **Income Tax Act 1961 / 2025**, **Union Budget 2025–26 & 2026–27** (Sec 115BAC, Sec 87A ₹12L rebate & marginal relief, high-income surcharges), **GST 2.0 (56th & 57th GST Council)**, **CGST Act Sec 16 / 17(5) / 31**, **Rule 88A / 86B**, **CBIC Circular 186**, and Supreme Court rulings (*Safari Retreats*, *Bharti Airtel*).
-- Includes **8 downloaded official public government documents** inside `rag_docs/` (Finance Bill 2026 Memorandum PDF, Finance Bill 2026 PDF, Budget 2026 Speech PDF, CGST Act 2017, CBIC Notifications, GSTR-2B Advisory PDF, Income Tax Portal guides).
+### 📚 Offline Hybrid RAG (`finai/rag.py`, `rag_docs/`) — 68 Documents Indexed
+- Pre-indexed curated corpus of **52 primary statutory instruments** covering **Income Tax Act 1961 / 2025**, **Union Budget 2025–26 & 2026–27** (Sec 115BAC, Sec 87A ₹12L rebate & marginal relief, high-income surcharges, TDS 194C/194J/194I/194H/194Q, TCS LRS 2%, Crypto VDA 115BBH, MSME 43B(h) + TReDS), **GST 2.0 (56th & 57th GST Council)**, **IMS & GSTR-1A**, **Section 128A Amnesty**, **CGST Sec 16 / 17(5) / 31 / 74A**, **Rule 88A / 86B / 37**, and Supreme Court rulings (*Safari Retreats*, *Bharti Airtel*).
+- Includes **16 downloaded official public government documents** inside `rag_docs/` (Finance Bill 2026 Memorandum PDF, Finance Bill 2026 PDF, Budget 2026 Speech, Key Features & Receipts PDFs, CGST Act 2017, IGST Act 2017, CGST Rules, CBIC Notifications/Circulars/FAQs, GST Council Portal, GSTR-2B Advisory PDF, Income Tax Portal guides).
 - Drop any additional `.pdf`, `.txt`, or `.md` document into `rag_docs/` (or upload via UI) to index it offline automatically.
 
 ### 📊 Deterministic Workspaces (`app.py`, `finai/rules.py`)

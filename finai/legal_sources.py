@@ -16,9 +16,20 @@ from finai.rag import RAG_DOCS_DIR, ensure_indexed, search_hybrid
 SOURCES = [
     {"title": "Income Tax Department — Current e-filing updates", "url": "https://www.incometax.gov.in/iec/foportal/latest-news", "filename": "incometax_latest_news.txt"},
     {"title": "Income Tax Department — Income tax returns guidance", "url": "https://www.incometax.gov.in/iec/foportal/help/all-topics/e-filing-services/income-tax-returns", "filename": "incometax_returns_help.txt"},
+    {"title": "Income Tax Department — Salaried return applicability", "url": "https://www.incometax.gov.in/iec/foportal/help/individual/return-applicable-1", "filename": "incometax_individual_salaried.txt"},
     {"title": "CBIC — CGST Act, 2017", "url": "https://cbic-gst.gov.in/hindi/CGST-bill-e.html", "filename": "cbic_cgst_act_2017.txt"},
+    {"title": "CBIC — IGST Act, 2017", "url": "https://cbic-gst.gov.in/hindi/IGST-bill-e.html", "filename": "cbic_igst_act_2017.txt"},
+    {"title": "CBIC — CGST Rules", "url": "https://cbic-gst.gov.in/hindi/cgst-rules.html", "filename": "cbic_cgst_rules.txt"},
     {"title": "CBIC — Central Tax notifications", "url": "https://cbic-gst.gov.in/hindi/central-tax-notifications.html", "filename": "cbic_central_tax_notifications.txt"},
+    {"title": "CBIC — GST Circulars", "url": "https://cbic-gst.gov.in/hindi/circulars.html", "filename": "cbic_circulars_gst.txt"},
+    {"title": "CBIC — Sectoral GST FAQs", "url": "https://cbic-gst.gov.in/hindi/sectoral-faq.html", "filename": "cbic_sectoral_faq.txt"},
+    {"title": "GST Council Portal", "url": "https://gstcouncil.gov.in/", "filename": "gst_council_home.txt"},
     {"title": "GST Portal — GSTR-2B advisory", "url": "https://tutorial.gst.gov.in/offlineutilities/returns/GSTR2B/GSTR-2B_Advisory.pdf", "filename": "gst_portal_gstr2b_advisory.pdf"},
+    {"title": "India Budget 2026 — Finance Bill Memorandum", "url": "https://www.indiabudget.gov.in/doc/memo.pdf", "filename": "budget_2026_memo.pdf"},
+    {"title": "India Budget 2026 — Finance Bill", "url": "https://www.indiabudget.gov.in/doc/Finance_Bill.pdf", "filename": "budget_2026_finance_bill.pdf"},
+    {"title": "India Budget 2026 — Budget Speech", "url": "https://www.indiabudget.gov.in/doc/Budget_Speech.pdf", "filename": "budget_2026_speech.pdf"},
+    {"title": "India Budget 2026 — Key Features", "url": "https://www.indiabudget.gov.in/doc/Key_to_Budget_Document_2026.pdf", "filename": "budget_2026_key_features.pdf"},
+    {"title": "India Budget 2026 — Tax Receipts", "url": "https://www.indiabudget.gov.in/doc/rec/tr.pdf", "filename": "budget_2026_receipts.pdf"},
 ]
 
 

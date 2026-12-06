@@ -336,14 +336,21 @@ class TestRAGChatbotAndAudit:
         assert t["net_payable"] == 90000.0
 
         s = rag_stats()
-        assert s["vector_count"] >= 19
+        assert s["vector_count"] >= 50
         reg = list_documents()
-        assert len(reg["statutes"]) == 19
-        assert len(reg["files"]) >= 8
+        assert len(reg["statutes"]) >= 52
+        assert len(reg["files"]) >= 16
+        assert (len(reg["statutes"]) + len(reg["files"])) >= 60
 
         modes = compare_retrieval_modes("client restaurant dinner gst", top_k=2)
         assert len(modes) == 3
         assert modes["Hybrid Neural + Weighted RAG"][0]["doc_id"] == "DOC_08"
+
+        # Verify 2025-2026 newly added corpus docs retrieve cleanly
+        assert search_hybrid("How does GST Invoice Management System IMS accept reject work?", top_k=1)[0]["doc_id"] == "DOC_36"
+        assert search_hybrid("Section 128A GST amnesty interest penalty waiver SPL-01", top_k=1)[0]["doc_id"] == "DOC_38"
+        assert search_hybrid("Crypto VDA Bitcoin 30% tax Section 115BBH", top_k=1)[0]["doc_id"] == "DOC_25"
+        assert search_hybrid("MSME delayed payment 45 days Section 43B(h) TReDS", top_k=1)[0]["doc_id"] == "DOC_27"
 
     def test_parser_paid_expenses_and_rule88a_chat(self):
         p = parse_transaction("Paid 25000 for client restaurant dinner")
