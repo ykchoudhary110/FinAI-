@@ -19,17 +19,68 @@ def connection() -> sqlite3.Connection:
     return conn
 
 
+def _compute_block_hash(created_at: str, kind: str, user_input: dict, result: dict, previous_hash: str) -> str:
+    canonical = json.dumps(
+        {"created_at": created_at, "kind": kind, "input": user_input, "result": result, "previous": previous_hash},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
 def save(kind: str, user_input: dict, result: dict) -> dict:
     with connection() as conn:
         previous = conn.execute("SELECT audit_hash FROM transactions ORDER BY id DESC LIMIT 1").fetchone()
         previous_hash = previous["audit_hash"] if previous else "GENESIS"
         created_at = datetime.now(timezone.utc).isoformat()
-        canonical = json.dumps({"created_at": created_at, "kind": kind, "input": user_input, "result": result, "previous": previous_hash}, sort_keys=True, separators=(",", ":"))
-        audit_hash = hashlib.sha256(canonical.encode()).hexdigest()
-        cursor = conn.execute("INSERT INTO transactions (created_at, kind, input_json, result_json, previous_hash, audit_hash) VALUES (?, ?, ?, ?, ?, ?)", (created_at, kind, json.dumps(user_input), json.dumps(result), previous_hash, audit_hash))
+        audit_hash = _compute_block_hash(created_at, kind, user_input, result, previous_hash)
+        cursor = conn.execute(
+            "INSERT INTO transactions (created_at, kind, input_json, result_json, previous_hash, audit_hash) VALUES (?, ?, ?, ?, ?, ?)",
+            (created_at, kind, json.dumps(user_input), json.dumps(result), previous_hash, audit_hash),
+        )
         return {"id": cursor.lastrowid, "created_at": created_at, "hash": audit_hash, "previous_hash": previous_hash}
 
 
 def history(limit: int = 100) -> list[dict]:
     with connection() as conn:
         return [dict(row) for row in conn.execute("SELECT * FROM transactions ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+def verify_chain() -> dict:
+    """Walk the entire audit ledger from Genesis and verify SHA-256 chain integrity."""
+    with connection() as conn:
+        rows = conn.execute("SELECT * FROM transactions ORDER BY id ASC").fetchall()
+
+    if not rows:
+        return {"valid": True, "total_records": 0, "tampered_ids": [], "message": "Ledger is empty (0 records)."}
+
+    expected_prev = "GENESIS"
+    tampered = []
+    for row in rows:
+        if row["previous_hash"] != expected_prev:
+            tampered.append({"id": row["id"], "reason": "previous_hash chain break"})
+        else:
+            recomputed = _compute_block_hash(
+                row["created_at"],
+                row["kind"],
+                json.loads(row["input_json"]),
+                json.loads(row["result_json"]),
+                row["previous_hash"],
+            )
+            if recomputed != row["audit_hash"]:
+                tampered.append({"id": row["id"], "reason": "SHA-256 payload hash mismatch"})
+        expected_prev = row["audit_hash"]
+
+    if tampered:
+        return {
+            "valid": False,
+            "total_records": len(rows),
+            "tampered_ids": tampered,
+            "message": f"TAMPER ALERT: {len(tampered)} block(s) failed SHA-256 verification.",
+        }
+    return {
+        "valid": True,
+        "total_records": len(rows),
+        "tampered_ids": [],
+        "message": f"VERIFIED: All {len(rows)} block(s) match SHA-256 hash chain from GENESIS.",
+    }

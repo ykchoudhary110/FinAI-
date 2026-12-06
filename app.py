@@ -1,75 +1,333 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
+from datetime import date
+import html as html_lib
 import json
-import urllib.request
-import urllib.error
+from pathlib import Path
+from xml.sax.saxutils import escape
 
 import pandas as pd
 import streamlit as st
 
-from finai.catalog import CATALOG, by_code, find_candidates, DATASET_VERSION
+from finai.catalog import CATALOG, DATASET_VERSION, by_code
+from finai.chatbot import answer_query
 from finai.gst_engine import resolve_rate
+from finai.legal_sources import refresh as refresh_legal_sources
 from finai.local_model import status as model_status
-from finai.legal_sources import refresh as refresh_legal_sources, search as search_legal
+from finai.ocr import ocr_available, scan_invoice_image, scan_invoice_pdf
 from finai.parser import parse_transaction
-from finai.rules import (
-    gst, income_tax, capital_gains, emi, hra_exemption,
-    presumptive_44ada, presumptive_44ad, blocked_credit_17_5, rule_86b_check,
+from finai.rag import (
+    RAG_DOCS_DIR,
+    compare_retrieval_modes,
+    delete_document,
+    ensure_indexed,
+    get_document_chunks,
+    list_documents,
+    search_hybrid,
+    stats as rag_stats,
 )
-from finai.storage import history, save
-from finai.validators import validate_gst
+from finai.rules import (
+    blocked_credit_17_5,
+    capital_gains,
+    emi,
+    gst,
+    gst_reverse,
+    hra_exemption,
+    income_tax,
+    presumptive_44ad,
+    presumptive_44ada,
+    rule_86b_check,
+    rule_88a_setoff,
+    tds_estimate,
+)
+from finai.storage import history, save, verify_chain
+from finai.validators import validate_gst, validate_income_tax, validate_rule_88a
 
-st.set_page_config(page_title="FinAI — CA Pro", page_icon="⚖️", layout="wide")
+st.set_page_config(
+    page_title="FinAI Enterprise — Tax & GST Compliance Suite",
+    page_icon="F",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
-# ==================== STYLING ====================
+ensure_indexed()
+
+# ==================== ENTERPRISE DESIGN SYSTEM (NON-AI) ====================
 
 st.markdown("""
 <style>
-    .stApp { background: #f6f8fc; color: #172033; font-family: "Segoe UI", Arial, sans-serif; }
-    #MainMenu, footer, header { visibility: hidden; }
-    .block-container { max-width: 1180px; padding-top: 2rem; padding-bottom: 3rem; }
-    [data-testid="stSidebar"] { background: #101a31; border-right: 0; }
-    [data-testid="stSidebar"] * { color: #eef3ff; }
-    [data-testid="stSidebar"] .stRadio label { border-radius: 10px; padding: .34rem .35rem; margin: .08rem 0; }
-    .finai-brand { font-family: Georgia, serif; color: #fff; font-size: 2rem; margin: 0; }
-    .finai-overline { color: #8ea6d9; font-size: .7rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
-    .hero { background: radial-gradient(circle at 88% 5%, #445f9e 0, #172646 42%, #101a31 100%); color: #fff; border-radius: 24px; padding: 3.4rem 3rem; margin-bottom: 1.45rem; box-shadow: 0 20px 45px rgba(17,32,62,.18); }
-    .hero h1 { font-family: Georgia, serif; font-size: clamp(2.35rem,4vw,3.5rem); margin: .2rem 0 .8rem; line-height: 1.06; }
-    .hero p { color: #c9d6ef; max-width: 620px; font-size: 1.06rem; line-height: 1.55; }
-    .section-title { font-family: Georgia, serif; font-size: 2rem; margin: .3rem 0; color: #172646; }
-    .section-subtitle { color: #667085; font-size: 1rem; margin-bottom: 1.3rem; }
-    .premium-card { background: #fff; border: 1px solid #e4e9f2; padding: 1.45rem; border-radius: 18px; min-height: 180px; box-shadow: 0 8px 25px rgba(23,38,70,.055); }
-    .premium-card h3 { margin: .55rem 0 .4rem; color: #162548; }
-    .premium-card p { color: #62708b; line-height: 1.5; }
-    .eyebrow { color: #4064ac; font-size: .72rem; letter-spacing: .11em; font-weight: 700; text-transform: uppercase; }
-    .stButton > button { border-radius: 10px; border: 0; font-weight: 700; padding: .58rem .9rem; background: #183467; color: white; width: 100%; }
-    .stButton > button:hover { background: #284d90; color: white; border: 0; }
-    .stDownloadButton > button { border-radius: 10px; font-weight: 700; }
-    [data-testid="stMetric"] { background: #fff; border: 1px solid #e5eaf3; border-radius: 14px; padding: .9rem; }
-    .stTextArea textarea, .stTextInput input, .stNumberInput input { border-radius: 10px !important; border-color: #dbe2ef !important; background: #fff !important; }
-    .trust-strip { display:flex; gap:1.4rem; flex-wrap:wrap; color:#73809a; font-size:.88rem; margin-top:1.4rem; }
-    .advice-box { background: #fff; border: 1px solid #d0ddf0; border-radius: 16px; padding: 1.6rem; margin: .6rem 0; }
-    .advice-box h4 { color: #172646; margin: 0 0 .5rem; }
-    .risk-flag { background: #fff4f4; border: 1px solid #fcd0d0; border-radius: 12px; padding: 1rem 1.2rem; margin: .4rem 0; }
-    .risk-flag p { margin: 0; color: #9b2c2c; }
-    .saving-flag { background: #f0faf4; border: 1px solid #b7e6ca; border-radius: 12px; padding: 1rem 1.2rem; margin: .4rem 0; }
-    .saving-flag p { margin: 0; color: #1a6b3e; }
-    .ca-chat-msg { background: #fff; border: 1px solid #e4e9f2; border-radius: 14px; padding: 1.1rem 1.3rem; margin: .5rem 0; }
-    .ca-chat-user { background: #eef3ff; border: 1px solid #d0ddf0; border-radius: 14px; padding: 1.1rem 1.3rem; margin: .5rem 0; text-align: right; }
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+:root {
+    --bg: #F8FAFC;
+    --surface: #FFFFFF;
+    --border: #E2E8F0;
+    --border-strong: #CBD5E1;
+    --ink: #0F172A;
+    --ink-muted: #475569;
+    --ink-subtle: #64748B;
+    --navy: #0B1221;
+    --navy-elevated: #162033;
+    --accent: #1D4ED8;
+    --accent-soft: #EFF6FF;
+    --emerald: #047857;
+    --emerald-bg: #ECFDF5;
+    --emerald-border: #A7F3D0;
+    --crimson: #B91C1C;
+    --crimson-bg: #FEF2F2;
+    --crimson-border: #FECACA;
+}
+
+.stApp {
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+#MainMenu, footer, header { visibility: hidden; }
+.block-container { max-width: 1220px; padding-top: 1.75rem; padding-bottom: 3rem; }
+
+/* Sidebar */
+[data-testid="stSidebar"] {
+    background-color: var(--navy);
+    border-right: 1px solid #1E293B;
+}
+[data-testid="stSidebar"] * { color: #E2E8F0; }
+[data-testid="stSidebar"] .stRadio > div { gap: 2px; }
+[data-testid="stSidebar"] .stRadio label {
+    border-radius: 6px;
+    padding: 0.42rem 0.65rem;
+    margin: 1px 0;
+    font-size: 0.88rem;
+    font-weight: 500;
+    transition: background 0.15s ease;
+}
+[data-testid="stSidebar"] .stRadio label:hover {
+    background-color: var(--navy-elevated);
+}
+
+.brand-mark {
+    font-weight: 700;
+    font-size: 1.35rem;
+    letter-spacing: -0.02em;
+    color: #FFFFFF;
+    margin: 0;
+}
+.brand-sub {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #94A3B8;
+    margin-bottom: 0.25rem;
+}
+
+/* Status badges inside sidebar */
+.sb-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #131C2E;
+    border: 1px solid #24324B;
+    border-radius: 6px;
+    padding: 0.45rem 0.65rem;
+    font-size: 0.78rem;
+    color: #CBD5E1;
+    margin-bottom: 0.45rem;
+}
+.dot-green { width: 7px; height: 7px; border-radius: 50%; background: #10B981; display: inline-block; flex-shrink: 0; }
+.dot-blue { width: 7px; height: 7px; border-radius: 50%; background: #3B82F6; display: inline-block; flex-shrink: 0; }
+
+/* Header & Cards */
+.page-eyebrow {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    margin-bottom: 0.2rem;
+}
+.page-title {
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--ink);
+    margin: 0 0 0.25rem 0;
+}
+.page-subtitle {
+    font-size: 0.94rem;
+    color: var(--ink-muted);
+    margin-bottom: 1.25rem;
+}
+
+.exec-banner {
+    background: linear-gradient(135deg, #0B1221 0%, #172542 60%, #1E3A8A 100%);
+    color: #FFFFFF;
+    border-radius: 12px;
+    padding: 2rem 2.2rem;
+    border: 1px solid #1E293B;
+    margin-bottom: 1.4rem;
+}
+.exec-banner h1 {
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    margin: 0.25rem 0 0.55rem 0;
+    color: #FFFFFF;
+}
+.exec-banner p {
+    color: #CBD5E1;
+    max-width: 680px;
+    font-size: 0.95rem;
+    line-height: 1.55;
+    margin-bottom: 1.1rem;
+}
+.exec-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+.exec-tag {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.74rem;
+    padding: 0.25rem 0.6rem;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #E2E8F0;
+}
+
+.panel-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1.25rem 1.35rem;
+    margin-bottom: 0.75rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.panel-card h3 {
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--ink);
+    margin: 0.2rem 0 0.35rem 0;
+}
+.panel-card p {
+    font-size: 0.88rem;
+    color: var(--ink-muted);
+    line-height: 1.48;
+    margin: 0;
+}
+
+.notice-ok {
+    background: var(--emerald-bg);
+    border-left: 3px solid var(--emerald);
+    border-top: 1px solid var(--emerald-border);
+    border-right: 1px solid var(--emerald-border);
+    border-bottom: 1px solid var(--emerald-border);
+    border-radius: 6px;
+    padding: 0.75rem 1rem;
+    margin: 0.45rem 0;
+    color: #064E3B;
+    font-size: 0.89rem;
+}
+.notice-risk {
+    background: var(--crimson-bg);
+    border-left: 3px solid var(--crimson);
+    border-top: 1px solid var(--crimson-border);
+    border-right: 1px solid var(--crimson-border);
+    border-bottom: 1px solid var(--crimson-border);
+    border-radius: 6px;
+    padding: 0.75rem 1rem;
+    margin: 0.45rem 0;
+    color: #7F1D1D;
+    font-size: 0.89rem;
+}
+
+/* Metrics */
+[data-testid="stMetric"] {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.85rem 1rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+[data-testid="stMetricValue"] {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 1.35rem !important;
+    font-weight: 600;
+    color: var(--ink);
+}
+[data-testid="stMetricLabel"] {
+    font-size: 0.76rem !important;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink-subtle);
+}
+
+/* Buttons & Inputs */
+.stButton > button {
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background-color: #FFFFFF;
+    color: var(--ink);
+    font-weight: 600;
+    font-size: 0.85rem;
+    padding: 0.46rem 0.9rem;
+    transition: all 0.12s ease;
+}
+.stButton > button:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background-color: var(--accent-soft);
+}
+.stButton > button[kind="primary"] {
+    background-color: #0F172A;
+    border-color: #0F172A;
+    color: #FFFFFF;
+}
+.stButton > button[kind="primary"]:hover {
+    background-color: var(--accent);
+    border-color: var(--accent);
+    color: #FFFFFF;
+}
+.stDownloadButton > button {
+    border-radius: 6px;
+    font-weight: 600;
+    font-size: 0.85rem;
+}
+
+.stTextInput input, .stNumberInput input, .stTextArea textarea, .stSelectbox div[data-baseweb="select"] {
+    border-radius: 6px !important;
+    border-color: var(--border-strong) !important;
+    background-color: #FFFFFF !important;
+}
+
+/* Tabs */
+.stTabs [data-baseweb="tab-list"] {
+    gap: 6px;
+    border-bottom: 1px solid var(--border);
+}
+.stTabs [data-baseweb="tab"] {
+    font-size: 0.86rem;
+    font-weight: 600;
+    padding: 0.5rem 0.9rem;
+}
 </style>
 """, unsafe_allow_html=True)
 
 WORKSPACES = [
-    "🏠 Home",
-    "💬 CA Copilot",
-    "📊 GST Desk",
-    "📋 Income Tax",
-    "📈 Capital Gains",
-    "🏢 Freelancer / MSME",
-    "🏦 EMI Calculator",
-    "🔍 Reconciliation",
-    "📚 Legal Knowledge",
-    "📜 Audit History",
+    "Overview",
+    "Advisory Chat (RAG)",
+    "CA Consultation",
+    "GST & Rule 88A",
+    "Income Tax & HRA",
+    "Capital Gains",
+    "MSME & TDS",
+    "Loan Amortization",
+    "GSTR-2B Reconciliation",
+    "Knowledge Base & Vectors",
+    "Audit Ledger",
 ]
 
 
@@ -81,609 +339,898 @@ def rupees(amount: float) -> str:
     return f"₹{amount:,.2f}"
 
 
+def page_header(eyebrow: str, title: str, subtitle: str) -> None:
+    st.markdown(
+        f'<div class="page-eyebrow">{html_lib.escape(eyebrow)}</div>'
+        f'<div class="page-title">{html_lib.escape(title)}</div>'
+        f'<div class="page-subtitle">{html_lib.escape(subtitle)}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def render_filing_portals(scope: str = "all") -> None:
+    """Clean official portal redirect links for user login & external filing."""
+    with st.container(border=True):
+        st.markdown('<div class="page-eyebrow">External Government Portals</div>', unsafe_allow_html=True)
+        st.caption("FinAI prepares verified drafts locally. Click below to open the official portal, log in, and file directly:")
+        if scope == "it":
+            c1, c2 = st.columns(2)
+            c1.link_button("Open Income Tax e-Filing Portal", "https://www.incometax.gov.in/iec/foportal/", width="stretch")
+            c2.link_button("Open AIS / Form 26AS Guidance", "https://www.incometax.gov.in/iec/foportal/help/all-topics/e-filing-services/income-tax-returns", width="stretch")
+        elif scope == "gst":
+            c1, c2 = st.columns(2)
+            c1.link_button("Login to GST Portal (gst.gov.in)", "https://services.gst.gov.in/services/login", width="stretch")
+            c2.link_button("Open CBIC Official Notifications", "https://cbic-gst.gov.in/hindi/central-tax-notifications.html", width="stretch")
+        else:
+            c1, c2, c3 = st.columns(3)
+            c1.link_button("Income Tax e-Filing Portal", "https://www.incometax.gov.in/iec/foportal/", width="stretch")
+            c2.link_button("GST Portal Login (gst.gov.in)", "https://services.gst.gov.in/services/login", width="stretch")
+            c3.link_button("CBIC GST Act & Circulars", "https://cbic-gst.gov.in/hindi/central-tax-notifications.html", width="stretch")
+
+
+def _build_tally_xml(df: pd.DataFrame) -> str:
+    rows_xml = []
+    for _, row in df.iterrows():
+        inv = escape(str(row.get("invoice_no", "")))
+        status = escape(str(row.get("status", "")))
+        amt = float(row.get("tax_amount_purchase", 0.0) or 0.0)
+        blocked = bool(row.get("itc_blocked", False))
+        rows_xml.append(
+            f"    <VOUCHER>\n"
+            f"      <INVOICENO>{inv}</INVOICENO>\n"
+            f"      <GSTR2BSTATUS>{status}</GSTR2BSTATUS>\n"
+            f"      <TAXAMOUNT>{amt:.2f}</TAXAMOUNT>\n"
+            f"      <ITCBLOCKED>{str(blocked).lower()}</ITCBLOCKED>\n"
+            f"    </VOUCHER>"
+        )
+    return "<ENVELOPE>\n  <BODY>\n    <FINAIRECONCILIATION>\n" + "\n".join(rows_xml) + "\n    </FINAIRECONCILIATION>\n  </BODY>\n</ENVELOPE>"
+
+
 # ==================== SIDEBAR ====================
 
 def sidebar() -> str:
     with st.sidebar:
-        st.markdown('<div class="finai-overline">Private finance intelligence</div><div class="finai-brand">FinAI — CA Pro</div>', unsafe_allow_html=True)
-        st.caption("Your offline Chartered Accountant")
+        st.markdown('<div class="brand-sub">Compliance Intelligence</div><div class="brand-mark">FinAI Enterprise</div>', unsafe_allow_html=True)
+        st.caption(f"Dataset v{DATASET_VERSION} · On-Device")
         st.divider()
-        online, message = model_status()
-        if online:
-            st.success(f"🟢 {message}")
-        else:
-            st.info(f"⚪ Deterministic mode active")
-        st.caption("All data stays on this computer.")
-        st.divider()
-        return st.radio("Workspace", WORKSPACES, key="workspace", label_visibility="collapsed")
 
-
-# ==================== OLLAMA CHAT ====================
-
-def ollama_generate(prompt: str, system: str = "") -> str | None:
-    """Call local Ollama model. Returns None if unavailable."""
-    try:
-        payload = json.dumps({
-            "model": "qwen2.5:3b",
-            "prompt": prompt,
-            "system": system,
-            "stream": False,
-        }).encode()
-        req = urllib.request.Request(
-            "http://127.0.0.1:11434/api/generate",
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            method="POST",
+        online, msg = model_status()
+        rstats = rag_stats()
+        dot_cls = "dot-green" if online else "dot-blue"
+        llm_txt = msg if online else "Deterministic + Vector RAG"
+        st.markdown(f'<div class="sb-pill"><span class="{dot_cls}"></span><span>{html_lib.escape(llm_txt)}</span></div>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="sb-pill"><span class="dot-blue"></span><span>{rstats["total_chunks"]} Chunks · {rstats["vector_count"]} Vectors</span></div>',
+            unsafe_allow_html=True,
         )
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            return json.load(resp).get("response", "")
-    except Exception:
-        return None
+        st.divider()
+        return st.radio("Navigation", WORKSPACES, key="workspace", label_visibility="collapsed")
 
 
-CA_SYSTEM_PROMPT = """You are FinAI CA Pro, an expert Indian Chartered Accountant AI assistant.
-You provide tax planning advice, GST compliance guidance, and financial advisory for Indian individuals and businesses.
+# ==================== CONSULTATION LOGIC ====================
 
-CRITICAL RULES:
-1. You NEVER perform calculations yourself. When the user describes a financial scenario, you analyze it qualitatively and explain which tax provisions, sections, and strategies apply.
-2. The actual calculations are done by the deterministic engine — you only interpret and advise.
-3. Always cite specific sections of Indian tax law (Income Tax Act 1961, CGST Act 2017, Finance Act amendments).
-4. Be concise but thorough. Use bullet points.
-5. If you don't know something, say so. Never fabricate tax rates or legal provisions.
-6. Respond in a professional but approachable tone, like a trusted CA advisor.
-"""
-
-
-# ==================== CA CONSULTATION (GUIDED) ====================
-
-def run_consultation(profile: str, gross: float, gst_turnover: float,
-                     is_interstate: bool, deductions: float, hra: float,
-                     home_loan: float, stcg: float, ltcg_eq: float,
-                     ltcg_prop: float, has_car: bool, has_food_expenses: bool,
-                     digital_pct: float) -> dict:
-    """Run ALL engines and produce a unified CA advisory."""
+def run_consultation(
+    profile: str, gross: float, gst_turnover: float, is_interstate: bool,
+    deductions: float, hra: float, home_loan: float, stcg: float,
+    ltcg_eq: float, ltcg_prop: float, has_car: bool, has_food_expenses: bool,
+    digital_pct: float,
+) -> dict:
     report = {"sections": [], "risks": [], "savings": [], "numbers": {}}
 
-    # 1. Income Tax
     new = income_tax(gross, "new")
     old = income_tax(gross, "old", deductions, hra, home_loan)
-    winner = "New regime" if new["total_tax"] <= old["total_tax"] else "Old regime"
+    winner = "New Regime" if new["total_tax"] <= old["total_tax"] else "Old Regime"
     tax_saved = abs(new["total_tax"] - old["total_tax"])
     report["numbers"]["income_tax"] = {"new": new, "old": old, "winner": winner, "saved": tax_saved}
     report["sections"].append({
-        "title": "Income Tax — Regime Comparison (FY 2024-25)",
-        "content": f"On gross income of {rupees(gross)}, **{winner}** saves you **{rupees(tax_saved)}**.\n\n"
-                   f"| | New Regime (Sec 115BAC) | Old Regime |\n|:--|:--|:--|\n"
-                   f"| Standard Deduction | {rupees(new['deductions_allowed'])} | ₹50,000 + deductions |\n"
-                   f"| Taxable Income | {rupees(new['taxable_income'])} | {rupees(old['taxable_income'])} |\n"
-                   f"| Slab Tax | {rupees(new['slab_tax'])} | {rupees(old['slab_tax'])} |\n"
-                   f"| Sec 87A Rebate | {rupees(new['rebate'])} | {rupees(old['rebate'])} |\n"
-                   f"| Cess (4%) | {rupees(new['cess'])} | {rupees(old['cess'])} |\n"
-                   f"| **Net Tax** | **{rupees(new['total_tax'])}** | **{rupees(old['total_tax'])}** |"
+        "title": "Direct Tax — Regime Comparison (AY 2025-26 / 2026-27)",
+        "content": (
+            f"On gross income of {rupees(gross)}, **{winner}** reduces liability by **{rupees(tax_saved)}**.\n\n"
+            f"| Component | New Regime (Sec 115BAC) | Old Regime |\n|:--|:--|:--|\n"
+            f"| Deductions Allowed | {rupees(new['deductions_allowed'])} | {rupees(old['deductions_allowed'])} |\n"
+            f"| Taxable Income | {rupees(new['taxable_income'])} | {rupees(old['taxable_income'])} |\n"
+            f"| Slab Tax | {rupees(new['slab_tax'])} | {rupees(old['slab_tax'])} |\n"
+            f"| Sec 87A Rebate | {rupees(new['rebate'])} | {rupees(old['rebate'])} |\n"
+            f"| Marginal Relief | {rupees(new['marginal_relief'])} | {rupees(old['marginal_relief'])} |\n"
+            f"| Surcharge | {rupees(new['surcharge'])} | {rupees(old['surcharge'])} |\n"
+            f"| Cess (4%) | {rupees(new['cess'])} | {rupees(old['cess'])} |\n"
+            f"| **Net Tax Payable** | **{rupees(new['total_tax'])}** | **{rupees(old['total_tax'])}** |"
+        ),
     })
+
     if tax_saved > 0:
-        report["savings"].append(f"Switch to **{winner}** — saves **{rupees(tax_saved)}** per year (Section {'115BAC' if winner == 'New regime' else '87A + Ch VI-A'})")
-
-    # New regime rebate advisory
+        report["savings"].append(f"Select {winner} for an estimated annual tax saving of {rupees(tax_saved)}.")
+    if new["marginal_relief"] > 0:
+        report["savings"].append(f"Section 87A / Surcharge Marginal Relief of {rupees(new['marginal_relief'])} applied automatically.")
     if new["taxable_income"] <= 1200000 and new["total_tax"] == 0:
-        report["savings"].append(f"Under New Regime, your taxable income {rupees(new['taxable_income'])} qualifies for **full Section 87A rebate** — effectively zero income tax")
+        report["savings"].append(f"Taxable income {rupees(new['taxable_income'])} qualifies for 100% Section 87A rebate under New Regime (Rs 0 tax).")
 
-    # 2. Capital Gains (only if non-zero)
     if stcg > 0 or ltcg_eq > 0 or ltcg_prop > 0:
         cg = capital_gains(stcg, ltcg_eq, ltcg_prop)
         report["numbers"]["capital_gains"] = cg
         report["sections"].append({
-            "title": "Capital Gains Tax (Budget 2024/25 Rates)",
-            "content": f"| Component | Amount |\n|:--|:--|\n"
-                       f"| STCG Equity @ 20% (Sec 111A) | {rupees(cg['stcg_tax'])} |\n"
-                       f"| LTCG Equity Exemption (Sec 112A) | −{rupees(cg['ltcg_equity_exemption'])} |\n"
-                       f"| LTCG Equity @ 12.5% | {rupees(cg['ltcg_equity_tax'])} |\n"
-                       f"| LTCG Property @ 12.5% (Sec 112) | {rupees(cg['ltcg_property_tax'])} |\n"
-                       f"| Cess (4%) | {rupees(cg['cess'])} |\n"
-                       f"| **Total CG Tax** | **{rupees(cg['total_capital_gains_tax'])}** |"
+            "title": "Capital Gains Liability (Sec 111A / 112A / 112)",
+            "content": (
+                f"| Component | Amount |\n|:--|:--|\n"
+                f"| STCG Equity @ 20% (Sec 111A) | {rupees(cg['stcg_tax'])} |\n"
+                f"| LTCG Equity Exemption (Sec 112A) | -{rupees(cg['ltcg_equity_exemption'])} |\n"
+                f"| LTCG Equity @ 12.5% | {rupees(cg['ltcg_equity_tax'])} |\n"
+                f"| LTCG Property @ 12.5% (Sec 112) | {rupees(cg['ltcg_property_tax'])} |\n"
+                f"| Cess (4%) | {rupees(cg['cess'])} |\n"
+                f"| **Total CG Tax** | **{rupees(cg['total_capital_gains_tax'])}** |"
+            ),
         })
-        if cg['ltcg_equity_exemption'] > 0:
-            report["savings"].append(f"LTCG equity exemption of **{rupees(cg['ltcg_equity_exemption'])}** applied under Section 112A (Budget 2024/25)")
 
-    # 3. GST / Presumptive (only if turnover > 0)
     if gst_turnover > 0:
         if profile == "Freelancer / Professional":
             ada = presumptive_44ada(gst_turnover)
             report["numbers"]["presumptive"] = ada
             report["sections"].append({
-                "title": "Presumptive Taxation — Section 44ADA (Professionals)",
-                "content": f"Gross receipts: {rupees(gst_turnover)}\n\n"
-                           f"Deemed taxable profit (50%): **{rupees(ada['taxable_profit'])}**\n\n"
-                           f"No books of accounts or tax audit required up to ₹75 Lakhs.\n\n"
-                           f"*If gross receipts exceed ₹20 Lakhs, GST registration is mandatory.*"
+                "title": "Presumptive Taxation — Section 44ADA",
+                "content": f"Gross receipts {rupees(gst_turnover)} yield 50% deemed taxable profit of **{rupees(ada['taxable_profit'])}** (up to ₹75L ceiling).",
             })
-            if gst_turnover <= 7500000:
-                report["savings"].append(f"Section 44ADA: Only **50%** of {rupees(gst_turnover)} is taxable. No audit needed. Saves cost of maintaining full books.")
         elif profile == "Business Owner":
             digital = gst_turnover * (digital_pct / 100)
             cash = gst_turnover - digital
             ad = presumptive_44ad(digital, cash)
             report["numbers"]["presumptive"] = ad
             report["sections"].append({
-                "title": "Presumptive Taxation — Section 44AD (Business)",
-                "content": f"| Channel | Turnover | Deemed Profit Rate | Profit |\n|:--|:--|:--|:--|\n"
-                           f"| Digital | {rupees(digital)} | 6% | {rupees(ad['digital_profit'])} |\n"
-                           f"| Cash | {rupees(cash)} | 8% | {rupees(ad['cash_profit'])} |\n"
-                           f"| **Total** | {rupees(gst_turnover)} | — | **{rupees(ad['total_profit'])}** |"
+                "title": "Presumptive Taxation — Section 44AD",
+                "content": f"Digital (6%): {rupees(ad['digital_profit'])} + Cash (8%): {rupees(ad['cash_profit'])} = **{rupees(ad['total_profit'])}**",
             })
 
-        # GST registration threshold
         if gst_turnover > 2000000:
-            report["risks"].append(f"**GST Registration Mandatory**: Turnover {rupees(gst_turnover)} exceeds ₹20L threshold (Section 22, CGST Act)")
+            report["risks"].append(f"GST Registration Check: Turnover {rupees(gst_turnover)} exceeds ₹20L services threshold (Sec 22 CGST Act).")
         if gst_turnover > 10000000:
-            report["risks"].append(f"**Tax Audit (44AB)**: Turnover {rupees(gst_turnover)} exceeds ₹1Cr. Tax audit under Section 44AB may be required unless 44AD/44ADA conditions are met.")
-        if gst_turnover > 5000000:
-            report["risks"].append(f"**E-invoicing Mandatory**: Turnover exceeds ₹5Cr — NIC e-invoicing required for all B2B supplies")
+            report["risks"].append("Tax Audit (Sec 44AB): Turnover exceeds ₹1Cr — verify audit applicability vs 44AD/44ADA conditions.")
+        if gst_turnover > 50000000:
+            report["risks"].append("E-Invoicing Mandatory: Aggregate turnover exceeds ₹5Cr — IRN generation required for B2B supplies.")
 
-    # 4. Compliance risks
     if has_car:
         bc = blocked_credit_17_5("motor vehicle")
-        report["risks"].append(f"**Blocked ITC on Motor Vehicle** — {bc['reason']} (Section {bc['section']})")
-
+        report["risks"].append(f"Blocked ITC (Motor Vehicle): {bc['reason']} (Section {bc['section']}).")
     if has_food_expenses:
         bc = blocked_credit_17_5("food catering")
-        report["risks"].append(f"**Blocked ITC on Food/Catering** — {bc['reason']} (Section {bc['section']})")
+        report["risks"].append(f"Blocked ITC (Food & Catering): {bc['reason']} (Section {bc['section']}).")
 
-    # 5. Advance tax check
-    total_tax = min(new["total_tax"], old["total_tax"])
-    cg_tax = report["numbers"].get("capital_gains", {}).get("total_capital_gains_tax", 0)
-    combined_tax = total_tax + cg_tax
-    if combined_tax > 10000:
-        report["risks"].append(f"**Advance Tax Liability**: Combined tax liability of {rupees(combined_tax)} exceeds ₹10,000. "
-                               f"You must pay advance tax in quarterly installments (Section 208/234B/234C) to avoid penal interest.")
+    total_tax = min(new["total_tax"], old["total_tax"]) + report["numbers"].get("capital_gains", {}).get("total_capital_gains_tax", 0)
+    if total_tax > 10000:
+        report["risks"].append(f"Advance Tax Requirement: Combined liability {rupees(total_tax)} exceeds ₹10,000 (Sections 208, 234B, 234C).")
 
-    # 6. HRA advisory (if salaried and paying rent)
-    if profile == "Salaried" and hra > 0:
-        report["savings"].append(f"HRA exemption of {rupees(hra)} applied under Section 10(13A) — reduces your Old Regime taxable income")
-
-    if profile == "Salaried" and deductions > 0:
-        report["savings"].append(f"Chapter VI-A deductions of {rupees(deductions)} applied in Old Regime (80C: ₹1.5L max, 80D: ₹25K–₹1L, 80CCD(1B): ₹50K NPS)")
-
+    rag_query = f"{profile} income tax 115bac 87a " + ("44ada " if profile == "Freelancer / Professional" else "") + ("blocked itc 17(5) " if (has_car or has_food_expenses) else "") + ("capital gains 112a" if (stcg or ltcg_eq) else "")
+    report["rag_hits"] = search_hybrid(rag_query, top_k=3)
     return report
 
 
 # ==================== WORKSPACES ====================
 
-def home_workspace() -> None:
-    st.markdown("""
-    <div class="hero">
-      <div class="finai-overline">Offline-first. Explainable. Your data stays here.</div>
-      <h1>Your private CA<br/>workspace.</h1>
-      <p>Describe your financial situation. Get multi-statute tax advisory, GST compliance checks, and optimization strategies — all computed locally without any cloud API.</p>
-      <div class="trust-strip"><span>● Deterministic calculations</span><span>● SHA-256 audit chain</span><span>● Optional local AI</span><span>● Date-aware GST rates</span></div>
-    </div>
-    """, unsafe_allow_html=True)
+def overview_workspace() -> None:
+    rstats = rag_stats()
+    chain = verify_chain()
+    online, model_msg = model_status()
 
-    st.markdown('<div class="section-title">Start here</div>', unsafe_allow_html=True)
-    a, b = st.columns([2, 1], gap="large")
-    with a:
-        st.markdown('<div class="premium-card"><div class="eyebrow">Recommended</div><h3>🧑‍💼 Full CA Consultation</h3><p>Tell FinAI about your income, business, investments, and expenses. Get a unified multi-statute advisory report covering income tax, GST, capital gains, compliance risks, and tax-saving strategies — just like sitting with a CA.</p></div>', unsafe_allow_html=True)
-        st.button("Start CA Consultation →", key="go_consult", on_click=navigate, args=("💬 CA Copilot",))
-    with b:
-        st.markdown('<div class="premium-card"><div class="eyebrow">Individual tools</div><h3>🔧 Use a specific tool</h3><p>Jump directly to GST desk, income tax comparison, capital gains calculator, EMI, or reconciliation.</p></div>', unsafe_allow_html=True)
+    st.markdown(
+        f"""
+        <div class="exec-banner">
+          <div class="brand-sub" style="color:#93C5FD;">ON-DEVICE FINANCIAL COMPLIANCE PLATFORM</div>
+          <h1>FinAI Enterprise</h1>
+          <p>Deterministic Indian Direct Tax &amp; GST computation paired with Hybrid Vector + Weighted Lexical RAG over Budget 2026, Income Tax Act 2025, and CBIC statutes. Zero cloud telemetry.</p>
+          <div class="exec-tags">
+            <span class="exec-tag">RAG INDEX: {rstats['total_chunks']} CHUNKS</span>
+            <span class="exec-tag">VECTORS: {rstats['vector_count']} ({rstats['vector_model']})</span>
+            <span class="exec-tag">CATALOG: v{DATASET_VERSION}</span>
+            <span class="exec-tag">LEDGER: {"VERIFIED" if chain['valid'] else "ALERT"} ({chain['total_records']} BLOCKS)</span>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-    st.markdown("<br/>", unsafe_allow_html=True)
-    cols = st.columns(4, gap="medium")
-    tools = [
-        ("📊 GST Desk", "📊 GST Desk"), ("📋 Income Tax", "📋 Income Tax"),
-        ("📈 Capital Gains", "📈 Capital Gains"), ("🏢 Freelancer / MSME", "🏢 Freelancer / MSME"),
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Statutory Corpus", f"{rstats['curated_statutes']} + {rstats['public_files']}", "Curated + Public Docs")
+    k2.metric("Dense Vector Index", f"{rstats['vector_count']} Vectors", rstats["vector_model"])
+    k3.metric("Audit Ledger", f"{chain['total_records']} Blocks", "SHA-256 Valid" if chain["valid"] else "Tamper Alert")
+    k4.metric("Local Inference", "Ollama Ready" if online else "Deterministic Only", model_msg.split("(")[-1].rstrip(")") if online else "Offline Engine")
+
+    st.markdown("<div style='height:0.6rem'></div>", unsafe_allow_html=True)
+    col_a, col_b = st.columns(2, gap="medium")
+    with col_a:
+        st.markdown(
+            '<div class="panel-card"><div class="page-eyebrow">Primary Workflow</div><h3>Advisory Chat (Hybrid RAG + Deterministic Rules)</h3>'
+            '<p>Query statutory sections, calculate New vs Old tax slabs with marginal relief, or verify GST invoices &amp; Rule 88A utilization in plain English with full citation proof.</p></div>',
+            unsafe_allow_html=True,
+        )
+        st.button("Launch Advisory Chat", key="nav_chat", type="primary", on_click=navigate, args=("Advisory Chat (RAG)",), width="stretch")
+    with col_b:
+        st.markdown(
+            '<div class="panel-card"><div class="page-eyebrow">Structured Assessment</div><h3>Multi-Statute CA Consultation</h3>'
+            '<p>Run an integrated compliance review across Income Tax, Capital Gains, Presumptive Tax, and Section 17(5) blocked credits with exportable memorandum.</p></div>',
+            unsafe_allow_html=True,
+        )
+        st.button("Open CA Consultation", key="nav_consult", type="primary", on_click=navigate, args=("CA Consultation",), width="stretch")
+
+    st.markdown("<div style='height:0.4rem'></div>", unsafe_allow_html=True)
+    quick_nav = [
+        ("GST & Rule 88A", "Date-aware GST 2.0 invoice engine and ITC set-off optimizer."),
+        ("Income Tax & HRA", "Section 115BAC, 87A marginal relief, surcharges, and HRA."),
+        ("GSTR-2B Reconciliation", "Purchase vs 2B matching, 17(5) flags, and Tally XML export."),
+        ("Knowledge Base & Vectors", "Document registry, chunk inspector, and RAG weight tuning."),
     ]
-    for col, (label, target) in zip(cols, tools):
+    qcols = st.columns(4, gap="medium")
+    for col, (target, desc) in zip(qcols, quick_nav):
         with col:
-            st.button(label, key=f"go_{label}", on_click=navigate, args=(target,))
-    cols2 = st.columns(4, gap="medium")
-    tools2 = [
-        ("🏦 EMI Calculator", "🏦 EMI Calculator"), ("🔍 Reconciliation", "🔍 Reconciliation"),
-        ("📚 Legal Knowledge", "📚 Legal Knowledge"), ("📜 Audit History", "📜 Audit History"),
+            st.markdown(f'<div class="panel-card" style="min-height:115px;"><h3>{target}</h3><p>{desc}</p></div>', unsafe_allow_html=True)
+            st.button(f"Open {target}", key=f"ov_{target}", on_click=navigate, args=(target,), width="stretch")
+
+    st.markdown("<div style='height:0.6rem'></div>", unsafe_allow_html=True)
+    render_filing_portals("all")
+
+
+def chatbot_workspace() -> None:
+    page_header(
+        "Hybrid Vector + Lexical RAG",
+        "Advisory Chat",
+        "Natural language tax & GST assistant. Statutory clauses are retrieved via Hybrid RAG and every figure is computed by deterministic Python rule engines.",
+    )
+
+    online, msg = model_status()
+    c1, c2 = st.columns([3, 1])
+    with c1:
+        st.caption(f"Inference Engine: **{'Active — ' + msg if online else 'Deterministic + Vector RAG Mode'}**")
+    with c2:
+        use_llm = st.toggle("Ollama Synthesis", value=online, disabled=not online)
+
+    presets = [
+        ("Tax on 12.2L + Relief", "Calculate my income tax on 12.2 lakh salary with marginal relief"),
+        ("Laptop GST (Interstate)", "I sold laptops for Rs 80,000 interstate"),
+        ("Client Dinner ITC", "Can I claim GST ITC on a client restaurant dinner bill?"),
+        ("Cement GST 2.0", "What is the GST 2.0 rate on cement and ACs after Sept 2025?"),
+        ("Rule 88A Set-Off", "Setoff IGST output 100000 CGST 80000 SGST 80000 with IGST ITC 150000 CGST 40000 SGST 20000"),
     ]
-    for col, (label, target) in zip(cols2, tools2):
+    pcols = st.columns(len(presets))
+    queued_prompt = None
+    for col, (label, prompt_text) in zip(pcols, presets):
         with col:
-            st.button(label, key=f"go2_{label}", on_click=navigate, args=(target,))
+            if st.button(label, key=f"pre_{label}", width="stretch"):
+                queued_prompt = prompt_text
+
+    if "finai_chat" not in st.session_state:
+        st.session_state.finai_chat = []
+
+    if st.session_state.finai_chat:
+        _, clr_col = st.columns([5, 1])
+        with clr_col:
+            if st.button("Clear History", key="clear_chat", width="stretch"):
+                st.session_state.finai_chat = []
+                st.rerun()
+
+    for idx, turn in enumerate(st.session_state.finai_chat):
+        with st.chat_message("user"):
+            st.write(turn["query"])
+        with st.chat_message("assistant"):
+            res = turn["response"]
+            st.markdown(res["answer"])
+            comp = res["computation"]
+            if comp.get("intent") == "gst_needs_classification" and comp.get("quick_picks"):
+                qcols = st.columns(4)
+                for qi, pick in enumerate(comp["quick_picks"]):
+                    with qcols[qi % 4]:
+                        if st.button(pick["label"], key=f"chat_qp_{idx}_{qi}", width="stretch"):
+                            resolved_q = f"{turn['query']} ({pick['label']})"
+                            new_res = answer_query(resolved_q, use_ollama=use_llm, auto_save=True)
+                            st.session_state.finai_chat.append({"query": resolved_q, "response": new_res})
+                            st.rerun()
+
+            with st.expander("Statutory Trace, Retrieval Scores & Audit Hash"):
+                if res["llm_used"]:
+                    st.markdown("**Deterministic Proof Record:**")
+                    st.markdown(res["deterministic_summary"])
+                if res["rag_hits"]:
+                    lat = res["rag_hits"][0].get("latency_ms", 0)
+                    st.caption(f"Hybrid Retrieval Latency: {lat} ms | Vector Engine: {rag_stats()['vector_model']}")
+                    rows = [
+                        {
+                            "Doc ID": h["doc_id"],
+                            "Provision": h["title"],
+                            "Lexical": h.get("lexical_score", 0.0),
+                            "Vector": h.get("vector_score", 0.0),
+                            "Score": h["score"],
+                        }
+                        for h in res["rag_hits"]
+                    ]
+                    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+                if res["audit_record"]:
+                    rec = res["audit_record"]
+                    st.code(f"Audit Record #{rec['id']}\nSHA-256: {rec['hash']}\nPrevious: {rec['previous_hash']}", language="text")
+
+    user_input = st.chat_input("Ask about Income Tax slabs, marginal relief, GST 2.0 rates, Rule 88A, or CBIC circulars...")
+    active_query = queued_prompt or user_input
+    if active_query:
+        with st.spinner("Retrieving statutes and executing deterministic rules..."):
+            res = answer_query(active_query, use_ollama=use_llm, auto_save=True)
+        st.session_state.finai_chat.append({"query": active_query, "response": res})
+        st.rerun()
 
 
 def copilot_workspace() -> None:
-    st.markdown('<div class="eyebrow">Your personal CA advisor</div><div class="section-title">CA Consultation</div><div class="section-subtitle">Fill in your financial details below. FinAI will analyze everything together and produce a comprehensive advisory report — just like a CA would.</div>', unsafe_allow_html=True)
+    page_header("Multi-Statute Assessment", "CA Consultation", "Generate an integrated direct & indirect tax memorandum verified by deterministic statutory logic.")
 
-    online, _ = model_status()
+    with st.container(border=True):
+        profile = st.selectbox("Taxpayer Classification", ["Salaried", "Freelancer / Professional", "Business Owner"], key="profile")
+        col1, col2 = st.columns(2)
+        gross = col1.number_input("Annual gross income / salary (INR)", min_value=0.0, value=1250000.0, step=50000.0, key="c_gross")
+        gst_turnover = col2.number_input("Business / professional gross receipts (INR)", min_value=0.0, value=0.0, step=100000.0, key="c_turnover")
+        digital_pct = st.slider("Percentage of turnover received digitally (%)", 0, 100, 80, key="c_digital") if profile != "Salaried" else 80.0
 
-    # === AI Chat section (if Ollama is available) ===
-    if online:
+        dc1, dc2, dc3 = st.columns(3)
+        deductions = dc1.number_input("Ch VI-A Deductions (80C + 80D + NPS)", min_value=0.0, value=0.0, step=10000.0, key="c_ded")
+        hra_val = dc2.number_input("HRA Exemption u/s 10(13A)", min_value=0.0, value=0.0, step=10000.0, key="c_hra")
+        home_loan = dc3.number_input("Home Loan Interest u/s 24(b)", min_value=0.0, value=0.0, step=10000.0, key="c_home")
+
+        cg1, cg2, cg3 = st.columns(3)
+        stcg_val = cg1.number_input("STCG — Equity (Sec 111A)", min_value=0.0, value=0.0, step=10000.0, key="c_stcg")
+        ltcg_eq_val = cg2.number_input("LTCG — Equity (Sec 112A)", min_value=0.0, value=0.0, step=10000.0, key="c_ltcg_eq")
+        ltcg_prop_val = cg3.number_input("LTCG — Property / Gold (Sec 112)", min_value=0.0, value=0.0, step=50000.0, key="c_ltcg_prop")
+
+        exp1, exp2, exp3 = st.columns(3)
+        has_car = exp1.checkbox("Motor vehicle purchase/lease", key="c_car")
+        has_food = exp2.checkbox("Food / catering expenses", key="c_food")
+        interstate = exp3.checkbox("Primarily interstate supply (IGST)", key="c_inter")
+
+    if st.button("Generate CA Advisory Memorandum", type="primary"):
+        report = run_consultation(profile, gross, gst_turnover, interstate, deductions, hra_val, home_loan, stcg_val, ltcg_eq_val, ltcg_prop_val, has_car, has_food, digital_pct)
         st.markdown("---")
-        st.markdown("#### 💬 Ask your CA anything")
-        st.caption("Ollama is running locally. You can ask follow-up questions about your tax situation in natural language.")
+        st.subheader("CA Advisory Memorandum")
+        st.caption(f"Taxpayer Profile: {profile} | Gross Income: {rupees(gross)} | Catalog Dataset: v{DATASET_VERSION}")
 
-        if "chat_history" not in st.session_state:
-            st.session_state.chat_history = []
+        for tip in report["savings"]:
+            st.markdown(f'<div class="notice-ok"><strong>Optimization:</strong> {html_lib.escape(tip)}</div>', unsafe_allow_html=True)
+        for risk in report["risks"]:
+            st.markdown(f'<div class="notice-risk"><strong>Compliance Risk:</strong> {html_lib.escape(risk)}</div>', unsafe_allow_html=True)
 
-        for msg in st.session_state.chat_history:
-            if msg["role"] == "user":
-                st.markdown(f'<div class="ca-chat-user">{msg["content"]}</div>', unsafe_allow_html=True)
-            else:
-                st.markdown(f'<div class="ca-chat-msg">🧑‍💼 **CA Pro**: {msg["content"]}</div>', unsafe_allow_html=True)
-
-        user_q = st.chat_input("Ask your CA — e.g. 'Should I opt for 44ADA or maintain regular books?'")
-        if user_q:
-            st.session_state.chat_history.append({"role": "user", "content": user_q})
-            with st.spinner("Thinking..."):
-                response = ollama_generate(user_q, CA_SYSTEM_PROMPT)
-            if response:
-                st.session_state.chat_history.append({"role": "assistant", "content": response})
-            else:
-                st.session_state.chat_history.append({"role": "assistant", "content": "I couldn't connect to the local model. Please ensure Ollama is running."})
-            st.rerun()
-        st.markdown("---")
-
-    # === Guided Consultation Form ===
-    st.markdown("#### 📋 Your Financial Profile")
-
-    profile = st.selectbox("Who are you?", ["Salaried", "Freelancer / Professional", "Business Owner"], key="profile")
-
-    col1, col2 = st.columns(2)
-    with col1:
-        gross = st.number_input("Annual gross income / salary / CTC (₹)", min_value=0.0, value=1200000.0, step=50000.0, key="c_gross")
-    with col2:
-        gst_turnover = st.number_input(
-            "Business / professional gross receipts (₹)" if profile != "Salaried" else "Side-business turnover, if any (₹)",
-            min_value=0.0, value=0.0, step=100000.0, key="c_turnover"
-        )
-
-    if profile != "Salaried":
-        digital_pct = st.slider("% of turnover received digitally (UPI/bank)", 0, 100, 80, key="c_digital")
-    else:
-        digital_pct = 80.0
-
-    st.markdown("#### 💰 Deductions & Exemptions (Old Regime)")
-    dc1, dc2, dc3 = st.columns(3)
-    with dc1:
-        deductions = st.number_input("80C + 80D + NPS deductions (₹)", min_value=0.0, value=0.0, step=10000.0, key="c_ded")
-    with dc2:
-        hra_val = st.number_input("HRA exemption amount (₹)", min_value=0.0, value=0.0, step=10000.0, key="c_hra")
-    with dc3:
-        home_loan = st.number_input("Home loan interest u/s 24(b) (₹)", min_value=0.0, value=0.0, step=10000.0, key="c_home")
-
-    st.markdown("#### 📈 Capital Gains (if any)")
-    cg1, cg2, cg3 = st.columns(3)
-    with cg1:
-        stcg_val = st.number_input("STCG — equity / MF (₹)", min_value=0.0, value=0.0, step=10000.0, key="c_stcg")
-    with cg2:
-        ltcg_eq_val = st.number_input("LTCG — equity / MF (₹)", min_value=0.0, value=0.0, step=10000.0, key="c_ltcg_eq")
-    with cg3:
-        ltcg_prop_val = st.number_input("LTCG — property / gold (₹)", min_value=0.0, value=0.0, step=50000.0, key="c_ltcg_prop")
-
-    st.markdown("#### ⚠️ Expense Categories (for ITC compliance)")
-    exp1, exp2 = st.columns(2)
-    with exp1:
-        has_car = st.checkbox("Purchased / leased a motor vehicle this year", key="c_car")
-    with exp2:
-        has_food = st.checkbox("Significant food / catering / restaurant expenses", key="c_food")
-
-    interstate = st.checkbox("Primarily interstate transactions (IGST)", key="c_inter")
-
-    # === Generate Report ===
-    if st.button("🔍 Generate CA Advisory Report", type="primary"):
-        report = run_consultation(
-            profile, gross, gst_turnover, interstate, deductions, hra_val,
-            home_loan, stcg_val, ltcg_eq_val, ltcg_prop_val, has_car, has_food, digital_pct
-        )
-
-        st.markdown("---")
-        st.markdown('<div class="section-title">📑 CA Advisory Memorandum</div>', unsafe_allow_html=True)
-        st.caption(f"Generated for: {profile} | Gross Income: {rupees(gross)} | Dataset: v{DATASET_VERSION}")
-
-        # Tax-saving opportunities
-        if report["savings"]:
-            st.markdown("#### ✅ Tax-Saving Opportunities & Recommendations")
-            for tip in report["savings"]:
-                st.markdown(f'<div class="saving-flag"><p>💡 {tip}</p></div>', unsafe_allow_html=True)
-
-        # Compliance risks
-        if report["risks"]:
-            st.markdown("#### 🚨 Compliance Risks & Warnings")
-            for risk in report["risks"]:
-                st.markdown(f'<div class="risk-flag"><p>⚠️ {risk}</p></div>', unsafe_allow_html=True)
-
-        # Detailed sections
         for section in report["sections"]:
             st.markdown(f"#### {section['title']}")
             st.markdown(section["content"])
-            st.markdown("---")
 
-        # Save
-        inputs = {
-            "profile": profile, "gross_income": gross, "gst_turnover": gst_turnover,
-            "deductions": deductions, "hra": hra_val, "home_loan": home_loan,
-            "stcg": stcg_val, "ltcg_equity": ltcg_eq_val, "ltcg_property": ltcg_prop_val,
-        }
+        if report.get("rag_hits"):
+            with st.expander("Supporting Statutory Authorities (RAG)"):
+                for h in report["rag_hits"]:
+                    st.markdown(f"- **{h['title']}** ({h['act_title']}): {h['snippet']}")
+
+        inputs = {"profile": profile, "gross_income": gross, "gst_turnover": gst_turnover, "deductions": deductions, "hra": hra_val, "home_loan": home_loan}
         record = save("ca_consultation", inputs, report["numbers"])
-        st.success(f"✅ Saved as audit record #{record['id']}")
-        with st.expander("🔒 Audit Trail"):
-            st.code(f"Record ID    : #{record['id']}\nPrevious Hash: {record['previous_hash']}\nBlock Hash   : {record['hash']}", language="text")
+        st.success(f"Committed to SHA-256 Audit Ledger (Record #{record['id']} · Hash {record['hash'][:16]}...)")
 
+        memo_md = f"# FinAI CA Advisory Memorandum\nProfile: {profile} | Gross: {rupees(gross)}\nAudit Hash: {record['hash']}\n\n" + "\n\n".join(f"## {s['title']}\n{s['content']}" for s in report["sections"])
+        memo_html = (
+            "<!DOCTYPE html><html><head><meta charset='utf-8'><title>FinAI CA Advisory Memorandum</title>"
+            "<style>body{font-family:Inter,Segoe UI,Arial,sans-serif;max-width:860px;margin:40px auto;color:#0F172A;line-height:1.55;}"
+            "h1{border-bottom:2px solid #0F172A;padding-bottom:8px;}h2{color:#1E3A8A;margin-top:24px;}"
+            ".meta{background:#F8FAFC;border:1px solid #CBD5E1;padding:12px 16px;border-radius:6px;font-size:13px;}"
+            ".flag-ok{background:#ECFDF5;border-left:4px solid #047857;padding:8px 12px;margin:6px 0;}"
+            ".flag-risk{background:#FEF2F2;border-left:4px solid #B91C1C;padding:8px 12px;margin:6px 0;}"
+            "pre{background:#F1F5F9;padding:12px;border-radius:6px;font-size:12px;overflow-x:auto;}</style></head><body>"
+            f"<h1>FinAI Enterprise — CA Advisory Memorandum</h1>"
+            f"<div class='meta'><strong>Profile:</strong> {html_lib.escape(profile)} | <strong>Gross Income:</strong> {rupees(gross)} | "
+            f"<strong>Dataset:</strong> v{DATASET_VERSION}<br><strong>SHA-256 Record #{record['id']}:</strong> <code>{record['hash']}</code></div>"
+            + "".join(f"<div class='flag-ok'><strong>Optimization:</strong> {html_lib.escape(t)}</div>" for t in report["savings"])
+            + "".join(f"<div class='flag-risk'><strong>Compliance Risk:</strong> {html_lib.escape(r)}</div>" for r in report["risks"])
+            + "".join(f"<h2>{html_lib.escape(s['title'])}</h2><pre>{html_lib.escape(s['content'])}</pre>" for s in report["sections"])
+            + "<p style='font-size:12px;color:#64748B;margin-top:32px;'>Draft advisory generated deterministically on-device by FinAI Enterprise. Not a statutory portal filing.</p></body></html>"
+        )
+        dl1, dl2 = st.columns(2)
+        dl1.download_button("Export Memorandum (Markdown)", memo_md, "finai_ca_advisory.md", "text/markdown", width="stretch")
+        dl2.download_button("Export Print-Ready Report (HTML/PDF)", memo_html, "finai_ca_advisory.html", "text/html", width="stretch")
+        render_filing_portals("all")
 
-# ==================== INDIVIDUAL TOOL WORKSPACES ====================
 
 def gst_workspace() -> None:
-    st.markdown('<div class="eyebrow">Business compliance</div><div class="section-title">GST Desk</div><div class="section-subtitle">Draft a transaction in plain English or use the guided form. Verify the GST treatment, then save.</div>', unsafe_allow_html=True)
-    text = st.text_area("Describe the transaction", placeholder="Example: I sold 5 office chairs for ₹45,000 to a customer in Mumbai.", height=100)
-    if text:
-        draft = parse_transaction(text)
-        st.session_state.gst_draft = draft
-    draft = st.session_state.get("gst_draft")
-    if not draft:
-        st.info("Start by describing a sale or purchase above.")
-        draft = {"raw": "", "amount": None, "transaction_type": "sale", "interstate": False, "candidates": [], "needs_classification": False, "quick_picks": []}
+    page_header("Indirect Tax Engine", "GST Desk, OCR Scanner & Rule 88A", "Date-aware GST 2.0 rate resolution, scanned invoice OCR extraction, forward/reverse splits, and Rule 88A ITC optimization.")
+    tab1, tab2, tab3 = st.tabs(["Invoice & Rate Engine", "Rule 88A ITC Set-Off Optimizer", "Scanned Bill OCR"])
 
-    if draft.get("needs_classification") and draft.get("quick_picks"):
-        st.warning(f"Detected amount **{rupees(draft['amount'])}** but need to know what was {'purchased' if draft['transaction_type'] == 'purchase' else 'sold'}.")
-        cols = st.columns(4)
-        for i, pick in enumerate(draft["quick_picks"]):
-            with cols[i % 4]:
-                if st.button(pick["label"], key=f"qp_{i}"):
-                    item = by_code(pick["code"])
-                    if item:
-                        draft["candidates"] = [item]
-                        draft["needs_classification"] = False
-                        st.session_state.gst_draft = draft
-                        st.rerun()
+    with tab1:
+        text = st.text_area("Natural Language Transaction Input", placeholder="Example: Sold Portland cement for Rs 1,20,000 interstate", height=80)
+        if text:
+            st.session_state.gst_draft = parse_transaction(text)
+        draft = st.session_state.get("gst_draft") or {"raw": "", "amount": None, "transaction_type": "sale", "interstate": False, "candidates": [], "needs_classification": False, "quick_picks": []}
 
-    left, right = st.columns(2)
-    with left:
-        amount = st.number_input("Taxable value (before GST)", min_value=0.0, value=float(draft["amount"] or 0.0), step=1000.0)
-        kind = st.selectbox("Type", ["sale", "purchase"], index=0 if draft["transaction_type"] == "sale" else 1)
-        interstate = st.toggle("Interstate (IGST)", value=draft["interstate"])
-    with right:
-        candidates = draft["candidates"] or CATALOG
-        options = {f"{item['kind']} {item['code']} — {item['name']} ({item['rate']}%)": item["code"] for item in candidates}
-        selected = st.selectbox("HSN/SAC", list(options))
-        item = by_code(options[selected])
-        st.caption(f"Source: {item['source']}")
-        itc_msg = "✅ ITC eligible" if item["itc"] else f"🚫 {item.get('blocked_reason', 'ITC may be blocked')}"
-        st.write(itc_msg)
+        if draft.get("needs_classification") and draft.get("quick_picks"):
+            st.warning(f"Amount {rupees(draft['amount'])} detected without HSN/SAC classification. Select category:")
+            cols = st.columns(4)
+            for i, pick in enumerate(draft["quick_picks"]):
+                with cols[i % 4]:
+                    if st.button(pick["label"], key=f"qp_{i}", width="stretch"):
+                        item = by_code(pick["code"])
+                        if item:
+                            draft["candidates"] = [item]
+                            draft["needs_classification"] = False
+                            st.session_state.gst_draft = draft
+                            st.rerun()
 
-    if kind == "purchase" and not item["itc"]:
-        st.error(f"🚫 **Blocked Credit**: ITC ineligible under {item.get('blocked_reason', 'Section 17(5)')}")
+        left, right = st.columns(2, gap="large")
+        with left:
+            mode = st.radio("Computation Mode", ["Forward (Base to Total)", "Reverse (Tax-Inclusive Total to Base)"], horizontal=True)
+            amount = st.number_input("Amount (INR)", min_value=0.0, value=float(draft["amount"] or 50000.0), step=1000.0)
+            tx_date = st.date_input("Invoice Date (resolves Pre vs Post Sept 22, 2025 GST 2.0 rates)", value=date.today())
+            kind = st.selectbox("Supply Direction", ["sale", "purchase"], index=0 if draft["transaction_type"] == "sale" else 1)
+            interstate = st.toggle("Interstate Supply (IGST)", value=draft["interstate"])
 
-    if amount <= 0:
-        return
+        with right:
+            candidates = draft["candidates"] or CATALOG
+            unique_codes = []
+            seen = set()
+            for c in candidates:
+                if c["code"] not in seen:
+                    seen.add(c["code"])
+                    unique_codes.append(c["code"])
+            iso_dt = tx_date.isoformat()
+            options = {}
+            for code in unique_codes:
+                resolved = resolve_rate(code, iso_dt, interstate)
+                options[f"{code} — {resolved.name} ({resolved.rate}%)"] = code
+            selected_label = st.selectbox("HSN / SAC Code", list(options))
+            rate_res = resolve_rate(options[selected_label], iso_dt, interstate)
+            st.caption(f"Notification: {rate_res.source_notification} | Window: {rate_res.effective_from} to {rate_res.effective_to or 'Present'}")
+            if not rate_res.is_valid_for_date:
+                st.warning("Selected date precedes statutory GST effective window.")
+            if rate_res.itc_eligible:
+                st.markdown('<div class="notice-ok"><strong>ITC Status:</strong> Eligible subject to Section 16 &amp; GSTR-2B reflection.</div>', unsafe_allow_html=True)
+            else:
+                st.markdown(f'<div class="notice-risk"><strong>ITC Blocked / Restricted:</strong> {html_lib.escape(rate_res.blocked_reason or "Exempt / Restricted supply")}</div>', unsafe_allow_html=True)
 
-    result = gst(amount, item["rate"], interstate)
-    result.update({"classification": {k: item[k] for k in ("code", "kind", "name", "source")}, "tax_treatment": "IGST" if interstate else "CGST + SGST", "itc_message": itc_msg})
+        if amount > 0:
+            result = gst_reverse(amount, rate_res.rate, interstate) if mode.startswith("Reverse") else gst(amount, rate_res.rate, interstate)
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("Taxable Value", rupees(result["taxable_value"]))
+            c2.metric("Total GST", rupees(result["gst_amount"]))
+            c3.metric("Tax Head", "IGST" if interstate else "CGST + SGST")
+            c4.metric("Invoice Total", rupees(result["invoice_total"]))
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Taxable", rupees(result["taxable_value"]))
-    c2.metric("GST", rupees(result["gst_amount"]))
-    c3.metric("Treatment", result["tax_treatment"])
-    c4.metric("Invoice Total", rupees(result["invoice_total"]))
+            val = validate_gst(result["taxable_value"], result["gst_amount"], result["cgst"], result["sgst"], result["igst"], result["invoice_total"], interstate)
+            with st.expander("Statutory Basis, Arithmetic Checks & RAG Citations"):
+                for chk in val["checks"]:
+                    st.write(chk)
+                for h in search_hybrid(f"GST {rate_res.code} {rate_res.name}", top_k=2):
+                    st.markdown(f"- **{h['title']}**: {h['snippet']}")
 
-    with st.expander("📖 Statutory Basis"):
-        st.markdown(f"""
-| Field | Value |
-|:--|:--|
-| HSN/SAC | `{item['code']}` ({item['kind']}) |
-| Classification | {item['name']} |
-| Source | {item['source']} |
-| Rate | {item['rate']}% |
-| Effective From | {item.get('effective_from', '2017-07-01')} |
-| Dataset | v{DATASET_VERSION} |
-| Calculation | {rupees(result['taxable_value'])} × {item['rate']}% = {rupees(result['gst_amount'])} |
-| Invoice Total | {rupees(result['taxable_value'])} + {rupees(result['gst_amount'])} = {rupees(result['invoice_total'])} |
-        """)
-        val = validate_gst(result["taxable_value"], result["gst_amount"], result["cgst"], result["sgst"], result["igst"], result["invoice_total"], interstate)
-        for check in val["checks"]:
-            st.write(check)
+            if st.button("Confirm & Commit to Audit Ledger", type="primary"):
+                rec = save("gst_transaction", {"description": draft["raw"], "amount": amount, "date": iso_dt, "mode": mode, "code": rate_res.code, "interstate": interstate}, result)
+                st.success(f"Saved as Audit Record #{rec['id']}")
 
-    if st.button("Confirm and save", type="primary"):
-        inputs = {"description": draft["raw"], "amount": amount, "transaction_type": kind, "interstate": interstate, "classification": item["code"]}
-        record = save("gst_transaction", inputs, result)
-        st.success(f"✅ Saved as audit record #{record['id']}")
+    with tab2:
+        st.caption("Mandatory utilization sequence per Rule 88A, Section 49A & Circular 98/17/2019-GST (IGST ITC exhausted first).")
+        oc1, oc2, oc3 = st.columns(3)
+        o_i = oc1.number_input("Output IGST Liability", min_value=0.0, value=100000.0, step=5000.0)
+        o_c = oc2.number_input("Output CGST Liability", min_value=0.0, value=80000.0, step=5000.0)
+        o_s = oc3.number_input("Output SGST Liability", min_value=0.0, value=80000.0, step=5000.0)
+
+        ic1, ic2, ic3 = st.columns(3)
+        c_i = ic1.number_input("Available IGST Credit", min_value=0.0, value=150000.0, step=5000.0)
+        c_c = ic2.number_input("Available CGST Credit", min_value=0.0, value=40000.0, step=5000.0)
+        c_s = ic3.number_input("Available SGST Credit", min_value=0.0, value=20000.0, step=5000.0)
+
+        r88 = rule_88a_setoff(o_i, o_c, o_s, c_i, c_c, c_s)
+        v88 = validate_rule_88a(r88)
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Output Liability", rupees(r88["total_output_tax"]))
+        m2.metric("ITC Utilized", rupees(r88["total_itc_utilized"]))
+        m3.metric("Net Cash Payable", rupees(r88["cash_payable"]["total"]))
+        m4.metric("Closing ITC Carry-Fwd", rupees(r88["closing_itc"]["total"]))
+
+        st.dataframe(pd.DataFrame([
+            {"Head": "IGST", "Cash Payable": r88["cash_payable"]["igst"], "Closing ITC": r88["closing_itc"]["igst"]},
+            {"Head": "CGST", "Cash Payable": r88["cash_payable"]["cgst"], "Closing ITC": r88["closing_itc"]["cgst"]},
+            {"Head": "SGST", "Cash Payable": r88["cash_payable"]["sgst"], "Closing ITC": r88["closing_itc"]["sgst"]},
+        ]).set_index("Head").style.format(rupees), width="stretch")
+        for chk in v88["checks"]:
+            st.write(chk)
+        if st.button("Save Rule 88A Schedule", type="primary", key="save_88a"):
+            rec = save("rule_88a_setoff", {"output": [o_i, o_c, o_s], "itc": [c_i, c_c, c_s]}, r88)
+            st.success(f"Saved as Audit Record #{rec['id']}")
+
+    with tab3:
+        st.caption(
+            "On-device RapidOCR (ONNX Runtime) extracts GSTIN, Invoice No, Date, Amount & HSN matches offline. "
+            "Review all extracted values before saving."
+        )
+        inv_file = st.file_uploader("Upload Scanned Bill / Invoice (PNG, JPG, PDF)", type=["png", "jpg", "jpeg", "webp", "pdf"], key="ocr_upload")
+        if inv_file is not None:
+            with st.spinner("Running local ONNX OCR extraction..."):
+                raw_bytes = inv_file.getvalue()
+                if inv_file.name.lower().endswith(".pdf"):
+                    ocr_res = scan_invoice_pdf(raw_bytes)
+                else:
+                    st.image(raw_bytes, caption=inv_file.name, width=360)
+                    ocr_res = scan_invoice_image(raw_bytes)
+
+            o1, o2, o3, o4 = st.columns(4)
+            o1.metric("OCR Confidence", f"{ocr_res['avg_confidence']}%", f"{ocr_res['latency_ms']} ms")
+            o2.metric("Detected Amount", rupees(ocr_res["amount"]) if ocr_res["amount"] else "Not Found")
+            o3.metric("Invoice Number", ocr_res["invoice_no"] or "N/A")
+            o4.metric("Invoice Date", ocr_res["invoice_date"] or "N/A")
+
+            if ocr_res["gstins"]:
+                st.markdown(f'<div class="notice-ok"><strong>Detected GSTIN(s):</strong> {", ".join(ocr_res["gstins"])}</div>', unsafe_allow_html=True)
+            if ocr_res["parsed"]["candidates"]:
+                cand_txt = ", ".join(f"{c['code']} ({c['name']})" for c in ocr_res["parsed"]["candidates"][:3])
+                st.info(f"Matched HSN/SAC Candidates: {cand_txt}")
+
+            with st.expander("Raw Extracted Invoice Text"):
+                st.text(ocr_res["raw_text"] or "(No readable text detected)")
+
+            if st.button("Load Extracted Bill into GST Invoice Engine", type="primary", key="ocr_apply"):
+                st.session_state.gst_draft = ocr_res["parsed"]
+                if ocr_res["amount"]:
+                    st.session_state.gst_draft["amount"] = ocr_res["amount"]
+                st.success("Loaded extracted fields into Tab 1 (`Invoice & Rate Engine`). Switch to Tab 1 to review & save.")
+
+    st.markdown("<div style='height:0.5rem'></div>", unsafe_allow_html=True)
+    render_filing_portals("gst")
 
 
 def tax_workspace() -> None:
-    st.markdown('<div class="eyebrow">Individual planning</div><div class="section-title">Income Tax — Old vs New Regime</div>', unsafe_allow_html=True)
+    page_header("Direct Tax Planning", "Income Tax & HRA Engine", "Old vs New Regime (Sec 115BAC), Section 87A rebate & marginal relief, high-income surcharges (>₹50L), and HRA exemption.")
     left, right = st.columns(2)
-    with left:
-        gross = st.number_input("Annual gross income", min_value=0.0, value=1200000.0, step=25000.0)
-        deductions = st.number_input("Old-regime deductions (80C/80D/NPS)", min_value=0.0, value=0.0, step=10000.0)
-    with right:
-        hra = st.number_input("Eligible HRA exemption", min_value=0.0, value=0.0, step=10000.0)
-        home = st.number_input("Home-loan interest (Sec 24b)", min_value=0.0, value=0.0, step=10000.0)
+    gross = left.number_input("Annual Gross Income (INR)", min_value=0.0, value=1250000.0, step=25000.0)
+    deductions = left.number_input("Old-Regime Deductions (80C/80D/NPS)", min_value=0.0, value=0.0, step=10000.0)
+    hra = right.number_input("Eligible HRA Exemption", min_value=0.0, value=0.0, step=10000.0)
+    home = right.number_input("Home-Loan Interest u/s 24(b)", min_value=0.0, value=0.0, step=10000.0)
 
-    with st.expander("🏠 Calculate HRA Exemption"):
+    with st.expander("HRA Exemption Calculator (Sec 10(13A) / Rule 2A)"):
         hc1, hc2 = st.columns(2)
-        with hc1:
-            basic = st.number_input("Basic salary (annual)", min_value=0.0, value=600000.0, step=25000.0, key="hb")
-            hra_rec = st.number_input("Actual HRA received", min_value=0.0, value=240000.0, step=10000.0, key="hr")
-        with hc2:
-            rent = st.number_input("Annual rent paid", min_value=0.0, value=240000.0, step=10000.0, key="rp")
-            metro = st.checkbox("Metro city (50% of basic)", value=True, key="mt")
+        basic = hc1.number_input("Annual Basic Salary", min_value=0.0, value=600000.0, step=25000.0, key="hb")
+        hra_rec = hc1.number_input("Actual HRA Received", min_value=0.0, value=240000.0, step=10000.0, key="hr")
+        rent = hc2.number_input("Annual Rent Paid", min_value=0.0, value=240000.0, step=10000.0, key="rp")
+        metro = hc2.checkbox("Metro City (50% of basic)", value=True, key="mt")
         h = hra_exemption(basic, hra_rec, rent, metro)
-        st.success(f"**Exempt**: {rupees(h['exempt_hra'])} | **Taxable**: {rupees(h['taxable_hra'])}")
-        st.caption(f"Min of: Actual ({rupees(h['actual_hra'])}), {'50' if metro else '40'}% basic ({rupees(h['percent_of_basic'])}), Rent−10% ({rupees(h['rent_minus_10pct'])})")
+        st.markdown(f'<div class="notice-ok"><strong>Exempt HRA:</strong> {rupees(h["exempt_hra"])} | <strong>Taxable HRA:</strong> {rupees(h["taxable_hra"])}</div>', unsafe_allow_html=True)
 
     new = income_tax(gross, "new")
     old = income_tax(gross, "old", deductions, hra, home)
-    winner = "New regime" if new["total_tax"] <= old["total_tax"] else "Old regime"
+    winner = "New Regime" if new["total_tax"] <= old["total_tax"] else "Old Regime"
     savings = abs(new["total_tax"] - old["total_tax"])
 
-    tbl = pd.DataFrame([new, old]).set_index("regime")[["deductions_allowed", "taxable_income", "slab_tax", "rebate", "cess", "total_tax"]]
-    st.dataframe(tbl.style.format(rupees), use_container_width=True)
-    st.success(f"**{winner}** saves **{rupees(savings)}**")
+    k1, k2, k3 = st.columns(3)
+    k1.metric("New Regime Net Tax", rupees(new["total_tax"]))
+    k2.metric("Old Regime Net Tax", rupees(old["total_tax"]))
+    k3.metric("Recommended Regime", winner, f"Saves {rupees(savings)}")
 
-    with st.expander("📖 Statutory Basis"):
-        st.markdown(f"""
-- **New Regime (Sec 115BAC)**: ₹75K std deduction, slabs 0-4L(0%), 4-8L(5%), 8-12L(10%), 12-16L(15%), 16-20L(20%), 20-24L(25%), >24L(30%). Rebate up to ₹12L.
-- **Old Regime**: ₹50K std deduction + Ch VI-A ({rupees(deductions)}) + HRA ({rupees(hra)}) + Sec 24b ({rupees(home)}). Rebate up to ₹5L.
-- 4% Health & Education Cess on tax after rebate.
-        """)
+    tbl = pd.DataFrame([new, old]).set_index("regime")[["deductions_allowed", "taxable_income", "slab_tax", "rebate", "marginal_relief", "surcharge", "cess", "total_tax"]]
+    st.dataframe(tbl.style.format(rupees), width="stretch")
 
-    if st.button("Save calculation", type="primary"):
-        inputs = {"gross_income": gross, "deductions": deductions, "hra": hra, "home_loan_interest": home}
-        result = {"new_regime": new, "old_regime": old, "recommendation": winner, "estimated_difference": savings}
-        record = save("personal_tax", inputs, result)
-        st.success(f"✅ Saved as audit record #{record['id']}")
+    chart_df = pd.DataFrame({"Regime": ["New Regime", "Old Regime"], "Total Tax": [new["total_tax"], old["total_tax"]]}).set_index("Regime")
+    st.bar_chart(chart_df, height=210)
+
+    v_new = validate_income_tax(new)
+    with st.expander("Arithmetic Guardrails & Retrieved Statutes"):
+        for chk in v_new["checks"]:
+            st.write(chk)
+        for hit in search_hybrid("115BAC 87A marginal relief surcharge", top_k=2):
+            st.markdown(f"- **{hit['title']}**: {hit['snippet']}")
+
+    if st.button("Save Tax Calculation", type="primary"):
+        record = save("personal_tax", {"gross_income": gross, "deductions": deductions, "hra": hra, "home_loan": home}, {"new": new, "old": old, "winner": winner, "savings": savings})
+        st.success(f"Saved as Audit Record #{record['id']}")
+
+    st.markdown("<div style='height:0.5rem'></div>", unsafe_allow_html=True)
+    render_filing_portals("it")
 
 
 def capital_gains_workspace() -> None:
-    st.markdown('<div class="eyebrow">Investment taxation</div><div class="section-title">Capital Gains (Budget 2024/25)</div>', unsafe_allow_html=True)
+    page_header("Investment Taxation", "Capital Gains Calculator", "Post-Finance Act 2024/2025 rates: STCG 20% u/s 111A, LTCG Equity 12.5% above ₹1.25L u/s 112A, Property 12.5% u/s 112.")
     c1, c2, c3 = st.columns(3)
-    with c1:
-        stcg_eq = st.number_input("STCG equity (Sec 111A) [20%]", min_value=0.0, value=50000.0, step=10000.0)
-    with c2:
-        ltcg_eq = st.number_input("LTCG equity (Sec 112A) [12.5%]", min_value=0.0, value=250000.0, step=10000.0)
-    with c3:
-        ltcg_prop = st.number_input("LTCG property/gold (Sec 112) [12.5%]", min_value=0.0, value=0.0, step=50000.0)
+    stcg_eq = c1.number_input("STCG Equity (Sec 111A) [20%]", min_value=0.0, value=50000.0, step=10000.0)
+    ltcg_eq = c2.number_input("LTCG Equity (Sec 112A) [12.5%]", min_value=0.0, value=250000.0, step=10000.0)
+    ltcg_prop = c3.number_input("LTCG Property / Gold (Sec 112) [12.5%]", min_value=0.0, value=0.0, step=50000.0)
 
     res = capital_gains(stcg_eq, ltcg_eq, ltcg_prop)
-    m1, m2, m3 = st.columns(3)
+    m1, m2, m3, m4 = st.columns(4)
     m1.metric("STCG Tax", rupees(res["stcg_tax"]))
     m2.metric("LTCG Equity Tax", rupees(res["ltcg_equity_tax"]))
-    m3.metric("LTCG Property Tax", rupees(res["ltcg_property_tax"]))
-    st.info(f"Sec 112A exemption: −{rupees(res['ltcg_equity_exemption'])}")
-    st.success(f"**Total CG tax (incl 4% cess): {rupees(res['total_capital_gains_tax'])}**")
+    m3.metric("Sec 112A Exemption", rupees(res["ltcg_equity_exemption"]))
+    m4.metric("Total Tax (incl. 4% Cess)", rupees(res["total_capital_gains_tax"]))
 
-    if st.button("Save", type="primary", key="cg_save"):
-        inputs = {"stcg_equity": stcg_eq, "ltcg_equity": ltcg_eq, "ltcg_property": ltcg_prop}
-        record = save("capital_gains", inputs, res)
-        st.success(f"✅ Saved as audit record #{record['id']}")
+    if st.button("Save Capital Gains Record", type="primary", key="cg_save"):
+        record = save("capital_gains", {"stcg_equity": stcg_eq, "ltcg_equity": ltcg_eq, "ltcg_property": ltcg_prop}, res)
+        st.success(f"Saved as Audit Record #{record['id']}")
+
+    st.markdown("<div style='height:0.5rem'></div>", unsafe_allow_html=True)
+    render_filing_portals("it")
 
 
-def freelancer_workspace() -> None:
-    st.markdown('<div class="eyebrow">Small business & freelancers</div><div class="section-title">Presumptive Taxation (44ADA & 44AD)</div>', unsafe_allow_html=True)
-    c1, c2 = st.columns(2)
-    with c1:
-        st.markdown("#### Section 44ADA — Professionals")
-        p_rec = st.number_input("Gross receipts", min_value=0.0, max_value=7500000.0, value=3500000.0, step=50000.0)
-        ada = presumptive_44ada(p_rec)
-        st.success(f"**Deemed profit (50%)**: {rupees(ada['taxable_profit'])}")
-    with c2:
-        st.markdown("#### Section 44AD — Business")
-        d_to = st.number_input("Digital turnover (6%)", min_value=0.0, value=8000000.0, step=100000.0)
-        c_to = st.number_input("Cash turnover (8%)", min_value=0.0, value=1000000.0, step=100000.0)
-        ad = presumptive_44ad(d_to, c_to)
-        st.success(f"**Deemed profit**: {rupees(ad['total_profit'])}")
+def msme_workspace() -> None:
+    page_header("Professionals & MSME", "Presumptive Tax, Rule 86B & TDS", "Deterministic presumptive profit computation (44ADA/44AD), 1% Rule 86B cash compliance check, and TDS deduction estimator.")
+    t1, t2 = st.tabs(["Presumptive Tax & Rule 86B", "TDS Withholding Calculator"])
 
-    if st.button("Save", type="primary", key="pt_save"):
-        inputs = {"professional_receipts": p_rec, "digital_turnover": d_to, "cash_turnover": c_to}
-        result = {"section_44ada": ada, "section_44ad": ad}
-        record = save("presumptive_tax", inputs, result)
-        st.success(f"✅ Saved as audit record #{record['id']}")
+    with t1:
+        c1, c2 = st.columns(2)
+        with c1:
+            st.markdown("#### Section 44ADA — Professionals (50%)")
+            p_rec = st.number_input("Gross Receipts (up to ₹75L)", min_value=0.0, max_value=7500000.0, value=3500000.0, step=50000.0)
+            ada = presumptive_44ada(p_rec)
+            st.metric("Deemed Taxable Profit (44ADA)", rupees(ada["taxable_profit"]))
+        with c2:
+            st.markdown("#### Section 44AD — Business (6% / 8%)")
+            d_to = st.number_input("Digital Turnover (6%)", min_value=0.0, value=8000000.0, step=100000.0)
+            c_to = st.number_input("Cash Turnover (8%)", min_value=0.0, value=1000000.0, step=100000.0)
+            ad = presumptive_44ad(d_to, c_to)
+            st.metric("Deemed Taxable Profit (44AD)", rupees(ad["total_profit"]))
+
+        st.markdown("#### Rule 86B Compliance Check (> ₹50L monthly supply)")
+        rc1, rc2 = st.columns(2)
+        out_tax = rc1.number_input("Monthly Output GST (INR)", min_value=0.0, value=500000.0, step=10000.0)
+        cash_paid = rc2.number_input("Cash Ledger Payment (INR)", min_value=0.0, value=6000.0, step=1000.0)
+        r86 = rule_86b_check(out_tax, cash_paid)
+        if r86["compliant"]:
+            st.markdown(f'<div class="notice-ok"><strong>Rule 86B Compliant:</strong> Minimum 1% cash threshold ({rupees(r86["minimum_cash_required"])}) met.</div>', unsafe_allow_html=True)
+        else:
+            st.markdown(f'<div class="notice-risk"><strong>Rule 86B Violation:</strong> Pay at least {rupees(r86["minimum_cash_required"])} via Electronic Cash Ledger.</div>', unsafe_allow_html=True)
+
+        if st.button("Save MSME Record", type="primary", key="pt_save"):
+            record = save("presumptive_tax", {"44ada": p_rec, "digital": d_to, "cash": c_to}, {"44ada": ada, "44ad": ad, "rule_86b": r86})
+            st.success(f"Saved as Audit Record #{record['id']}")
+
+    with t2:
+        sec_map = {
+            "Section 194J — Professional Services (10%)": "194J_PROF",
+            "Section 194J — Technical Services / Call Centre (2%)": "194J_TECH",
+            "Section 194C — Contractor Individual/HUF (1%)": "194C_IND",
+            "Section 194C — Contractor Company/Firm (2%)": "194C_CORP",
+            "Section 194I(b) — Rent of Land/Building (10%)": "194I_PROP",
+            "Section 194H — Commission/Brokerage (2%)": "194H",
+        }
+        chosen_sec = st.selectbox("TDS Statutory Section", list(sec_map))
+        gross_pay = st.number_input("Gross Invoice / Payment Amount (INR)", min_value=0.0, value=100000.0, step=5000.0)
+        tres = tds_estimate(gross_pay, sec_map[chosen_sec])
+        m1, m2, m3 = st.columns(3)
+        m1.metric("TDS Rate", f"{tres['tds_rate_pct']:.1f}%")
+        m2.metric("TDS Deducted", rupees(tres["tds_deducted"]))
+        m3.metric("Net Payable to Vendor", rupees(tres["net_payable"]))
+        if st.button("Save TDS Record", type="primary", key="tds_save"):
+            rec = save("tds_calculation", {"amount": gross_pay, "section": tres["section"]}, tres)
+            st.success(f"Saved as Audit Record #{rec['id']}")
+
+    st.markdown("<div style='height:0.5rem'></div>", unsafe_allow_html=True)
+    render_filing_portals("all")
 
 
 def emi_workspace() -> None:
-    st.markdown('<div class="eyebrow">Loan planning</div><div class="section-title">EMI Calculator</div>', unsafe_allow_html=True)
+    page_header("Debt & Financing", "Loan Amortization Calculator", "Exact reducing-balance Decimal EMI computation with principal-to-interest breakdown.")
     c1, c2, c3 = st.columns(3)
-    with c1:
-        principal = st.number_input("Principal (₹)", min_value=0.0, value=5000000.0, step=100000.0)
-    with c2:
-        rate = st.number_input("Rate (% p.a.)", min_value=0.0, max_value=30.0, value=8.5, step=0.25)
-    with c3:
-        tenure = st.number_input("Tenure (months)", min_value=1, max_value=360, value=240, step=12)
-
+    principal = c1.number_input("Loan Principal (INR)", min_value=0.0, value=5000000.0, step=100000.0)
+    rate = c2.number_input("Annual Interest Rate (%)", min_value=0.0, max_value=30.0, value=8.5, step=0.25)
+    tenure = c3.number_input("Tenure (Months)", min_value=1, max_value=360, value=240, step=12)
     res = emi(principal, rate, tenure)
     m1, m2, m3 = st.columns(3)
     m1.metric("Monthly EMI", rupees(res["monthly_emi"]))
     m2.metric("Total Interest", rupees(res["total_interest"]))
     m3.metric("Total Payment", rupees(res["total_payment"]))
-
-    if st.button("Save", type="primary", key="emi_save"):
+    if st.button("Save Loan Schedule", type="primary", key="emi_save"):
         record = save("emi_calculation", {"principal": principal, "rate": rate, "tenure": tenure}, res)
-        st.success(f"✅ Saved as audit record #{record['id']}")
+        st.success(f"Saved as Audit Record #{record['id']}")
 
 
 def reconciliation_workspace() -> None:
-    st.markdown('<div class="eyebrow">Input tax credit</div><div class="section-title">GSTR-2B Reconciliation</div>', unsafe_allow_html=True)
+    page_header("Input Tax Credit Control", "GSTR-2B Reconciliation & Tally XML", "Cross-verify purchase registers against GSTR-2B, detect Section 17(5) blocked credits, flag tax mismatches, and export Tally XML.")
+    use_demo = st.checkbox("Use built-in sample dataset (`demo_data/`)", value=True)
     pc, bc = st.columns(2)
-    pf = pc.file_uploader("Purchase register CSV", type="csv")
-    gf = bc.file_uploader("GSTR-2B CSV", type="csv")
+    pf = pc.file_uploader("Upload Purchase Register CSV", type="csv")
+    gf = bc.file_uploader("Upload GSTR-2B Statement CSV", type="csv")
+
+    purchases = two_b = None
     if pf and gf:
         purchases, two_b = pd.read_csv(pf), pd.read_csv(gf)
+    elif use_demo:
+        demo_p, demo_g = Path("demo_data/purchase_register.csv"), Path("demo_data/gstr2b.csv")
+        if demo_p.exists() and demo_g.exists():
+            purchases, two_b = pd.read_csv(demo_p), pd.read_csv(demo_g)
+
+    if purchases is not None and two_b is not None:
         required = {"invoice_no", "tax_amount"}
         if not required.issubset(purchases.columns) or not required.issubset(two_b.columns):
-            st.error("Both files need `invoice_no` and `tax_amount` columns.")
+            st.error("Both CSV files must contain `invoice_no` and `tax_amount` columns.")
             return
+
         merged = purchases.merge(two_b[["invoice_no", "tax_amount"]], on="invoice_no", how="left", suffixes=("_purchase", "_2b"))
-        merged["status"] = merged["tax_amount_2b"].notna().map({True: "Matched", False: "Missing in GSTR-2B"})
+        merged["tax_variance"] = (merged["tax_amount_purchase"] - merged["tax_amount_2b"].fillna(0)).round(2)
+
+        def row_status(r):
+            if pd.isna(r["tax_amount_2b"]):
+                return "Missing in GSTR-2B"
+            if abs(r["tax_amount_purchase"] - r["tax_amount_2b"]) > 1.0:
+                return "Amount Mismatch"
+            return "Matched"
+
+        merged["status"] = merged.apply(row_status, axis=1)
         if "category" in merged.columns:
             bl = merged["category"].apply(lambda c: blocked_credit_17_5(str(c)) if pd.notna(c) else {"is_blocked": False})
             merged["itc_blocked"] = bl.apply(lambda x: x["is_blocked"])
             merged["block_reason"] = bl.apply(lambda x: x.get("reason", ""))
-        m1, m2 = st.columns(2)
-        m1.metric("Matched ITC", rupees(float(merged.loc[merged.status == "Matched", "tax_amount_purchase"].sum())))
-        m2.metric("Missing in 2B", int((merged.status == "Missing in GSTR-2B").sum()))
-        st.dataframe(merged, use_container_width=True)
-        st.download_button("Download CSV", merged.to_csv(index=False), "reconciliation.csv", "text/csv")
+        else:
+            merged["itc_blocked"] = False
+            merged["block_reason"] = ""
+
+        eligible_itc = float(merged.loc[(merged.status == "Matched") & (~merged.itc_blocked), "tax_amount_purchase"].sum())
+        blocked_amt = float(merged.loc[merged.itc_blocked, "tax_amount_purchase"].sum())
+        missing_cnt = int((merged.status != "Matched").sum())
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Claimable Eligible ITC", rupees(eligible_itc))
+        m2.metric("Blocked Credit u/s 17(5)", rupees(blocked_amt))
+        m3.metric("Unmatched / Mismatch Invoices", missing_cnt)
+
+        st.dataframe(merged, width="stretch", hide_index=True)
+        d1, d2 = st.columns(2)
+        d1.download_button("Export Reconciliation CSV", merged.to_csv(index=False), "finai_gstr2b_reconciliation.csv", "text/csv", width="stretch")
+        d2.download_button("Export Tally-Compatible XML", _build_tally_xml(merged), "finai_tally_recon.xml", "application/xml", width="stretch")
+
+    st.markdown("<div style='height:0.5rem'></div>", unsafe_allow_html=True)
+    render_filing_portals("gst")
 
 
-def legal_workspace() -> None:
-    st.markdown('<div class="eyebrow">Statutory research</div><div class="section-title">Legal Knowledge Base</div>', unsafe_allow_html=True)
-    if st.button("Refresh from official sources"):
-        with st.spinner("Downloading and indexing..."):
-            count, errors = refresh_legal_sources()
-        st.success(f"Indexed {count} sources.")
-        for e in errors:
-            st.warning(e)
-    q = st.text_input("Search GST / income-tax material")
-    if q:
-        matches = search_legal(q)
-        if not matches:
-            st.info("No results. Refresh sources first while online.")
-        for m in matches:
-            st.markdown(f"**[{m['title']}]({m['url']})**")
-            st.caption(f"{m['fetched_at']} · {m['topic']}")
-            st.write(m["snippet"].replace("[[", "**").replace("]]", "**"))
+def knowledge_workspace() -> None:
+    page_header(
+        "Offline Vector + Weighted FTS5 RAG",
+        "Legal Knowledge Base & Corpus Manager",
+        "Inspect indexed public documents, tune structural/vector retrieval weights, compare unweighted vs hybrid modes, and upload new statutory PDFs.",
+    )
+    rstats = rag_stats()
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Total Indexed Chunks", rstats["total_chunks"])
+    m2.metric("Curated Statutes", rstats["curated_statutes"])
+    m3.metric("Public / Custom Files", rstats["public_files"])
+    m4.metric("Vector Embeddings", rstats["vector_count"], rstats["vector_model"])
+
+    t_search, t_docs, t_ablation = st.tabs([
+        "Weighted Vector + RAG Search",
+        "Document Registry & Upload",
+        "Retrieval Weight Ablation Lab",
+    ])
+
+    with t_search:
+        with st.expander("Retrieval Weight Configuration (Paper Eq. 1 + Vector Fusion)", expanded=False):
+            w1, w2, w3, w4 = st.columns(4)
+            hw = w1.slider("Header Weight", 0.0, 5.0, 2.0, 0.5)
+            tw = w2.slider("Topic Tag Weight", 0.0, 5.0, 1.5, 0.5)
+            bw = w3.slider("Body Weight", 0.0, 3.0, 1.0, 0.5)
+            vw = w4.slider("Neural Vector Weight", 0.0, 15.0, 4.5, 0.5)
+
+        q = st.text_input("Query Tax & GST Law", placeholder="e.g. Section 87A marginal relief, client dinner ITC, Cement GST 2.0, Budget 2026 buyback")
+        if q:
+            matches = search_hybrid(q, top_k=6, header_weight=hw, tag_weight=tw, body_weight=bw, vector_weight=vw)
+            if not matches:
+                st.info("No matching statutory clauses found.")
+            else:
+                st.caption(f"Returned {len(matches)} ranked results in {matches[0].get('latency_ms', 0)} ms")
+                for m in matches:
+                    with st.container(border=True):
+                        st.markdown(f"**{m['title']}** · `{m['doc_id']}`")
+                        st.caption(
+                            f"Source: {m['url']} | Applicability: {m['ay']} | "
+                            f"Final Score: {m['score']} (Lexical: {m['lexical_score']}, Vector Cosine: {m['vector_score']})"
+                        )
+                        st.write(m["content"])
+
+    with t_docs:
+        reg = list_documents()
+        st.markdown("#### Public & Uploaded Corpus (`rag_docs/`)")
+        if reg["files"]:
+            st.dataframe(pd.DataFrame(reg["files"]), width="stretch", hide_index=True)
+        else:
+            st.info("No external files found in `rag_docs/`.")
+
+        c_up, c_del, c_ref = st.columns([2, 1, 1])
+        with c_up:
+            uploaded_doc = st.file_uploader("Upload PDF / TXT / MD into Offline Vector Store", type=["pdf", "txt", "md"])
+            if uploaded_doc is not None:
+                RAG_DOCS_DIR.mkdir(exist_ok=True)
+                (RAG_DOCS_DIR / uploaded_doc.name).write_bytes(uploaded_doc.getvalue())
+                info = ensure_indexed(force=True, build_vectors=True)
+                st.success(f"Indexed `{uploaded_doc.name}` ({info['total_chunks']} chunks, {info['vector_count']} vectors).")
+        with c_del:
+            file_names = [f["Document"] for f in reg["files"]]
+            if file_names:
+                del_target = st.selectbox("Select File to Remove / Inspect", file_names)
+                if st.button("Remove File", width="stretch"):
+                    if delete_document(del_target):
+                        st.success(f"Removed `{del_target}` and updated index.")
+                        st.rerun()
+        with c_ref:
+            st.markdown("<div style='height:1.75rem'></div>", unsafe_allow_html=True)
+            if st.button("Rebuild Vector Index", type="primary", width="stretch"):
+                with st.spinner("Re-indexing text chunks & ONNX vectors..."):
+                    info = ensure_indexed(force=True, build_vectors=True)
+                st.success(f"Re-indexed {info['total_chunks']} chunks & {info['vector_count']} vectors.")
+            if st.button("Sync Govt Portals", width="stretch"):
+                with st.spinner("Downloading CBIC / Income Tax portal updates..."):
+                    cnt, errs = refresh_legal_sources()
+                st.success(f"Synced {cnt} official portal source(s).")
+                for e in errs:
+                    st.warning(e)
+
+        st.markdown("#### Curated Statutory Instruments (19 Primary Clauses)")
+        st.dataframe(pd.DataFrame(reg["statutes"]), width="stretch", hide_index=True)
+
+        inspect_choices = [f["Document"] for f in reg["files"]] + [s["ID"] for s in reg["statutes"]]
+        chosen_doc = st.selectbox("Inspect Indexed Chunks for Document", inspect_choices)
+        if chosen_doc:
+            chunks = get_document_chunks(chosen_doc, limit=8)
+            for ch in chunks:
+                with st.expander(f"{ch['doc_id']} — {ch['title']}"):
+                    st.write(ch["content"])
+
+    with t_ablation:
+        st.caption("Live comparison proving why Structural Weighting + Dense Neural Vectors outperform raw unweighted BM25.")
+        aq = st.text_input("Test Query for Side-by-Side Comparison", value="can i claim gst back on food bill for office client restaurant dinner")
+        if aq:
+            comp = compare_retrieval_modes(aq, top_k=3)
+            cols = st.columns(3)
+            for col, (mode_name, hits) in zip(cols, comp.items()):
+                with col:
+                    st.markdown(f"**{mode_name}**")
+                    for rank, h in enumerate(hits, 1):
+                        st.markdown(
+                            f'<div class="panel-card" style="padding:0.75rem;min-height:95px;">'
+                            f'<div class="page-eyebrow">Rank #{rank} · {h["doc_id"]}</div>'
+                            f'<strong>{html_lib.escape(h["title"][:65])}</strong>'
+                            f'<p>Score: {h["score"]} (Vec: {h["vector_score"]})</p>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
 
 
 def audit_workspace() -> None:
-    st.markdown('<div class="eyebrow">Traceability</div><div class="section-title">Audit History</div>', unsafe_allow_html=True)
+    page_header("Cryptographic Traceability", "SHA-256 Audit Ledger", "Append-only SQLite compliance ledger chaining every computation to its predecessor block hash.")
+
+    c1, c2, c3 = st.columns([1.4, 1, 1])
+    if c1.button("Verify Entire SHA-256 Hash Chain", type="primary", width="stretch"):
+        v = verify_chain()
+        if v["valid"]:
+            st.markdown(f'<div class="notice-ok"><strong>Integrity Confirmed:</strong> {html_lib.escape(v["message"])}</div>', unsafe_allow_html=True)
+        else:
+            st.markdown(f'<div class="notice-risk"><strong>Tamper Alert:</strong> {html_lib.escape(v["message"])} — {v["tampered_ids"]}</div>', unsafe_allow_html=True)
+
     records = history()
     if not records:
-        st.info("No records yet.")
+        st.info("No audit records saved yet.")
         return
-    for row in records:
-        with st.expander(f"#{row['id']} · {row['kind']} · {row['created_at']}"):
-            inp = json.loads(row["input_json"])
-            res = json.loads(row["result_json"])
-            st.markdown(f"**Type**: {row['kind']}")
-            st.markdown("**Inputs:**")
-            for k, v in inp.items():
-                st.write(f"  {k}: {v}")
-            st.markdown("**Results:**")
-            if isinstance(res, dict):
-                for k, v in res.items():
-                    if isinstance(v, dict):
-                        st.write(f"  **{k}**:")
-                        for k2, v2 in v.items():
-                            st.write(f"    {k2}: {v2}")
-                    else:
-                        st.write(f"  {k}: {v}")
-            st.code(f"Hash: {row['audit_hash']}\nPrev: {row['previous_hash']}", language="text")
+
+    c2.download_button("Export Audit JSON", json.dumps(records, indent=2), "finai_audit_ledger.json", "application/json", width="stretch")
+    summary_df = pd.DataFrame([
+        {
+            "ID": r["id"],
+            "Timestamp (UTC)": r["created_at"][:19].replace("T", " "),
+            "Engine Type": r["kind"],
+            "Block Hash": r["audit_hash"][:18] + "...",
+            "Previous Hash": r["previous_hash"][:18] + ("..." if r["previous_hash"] != "GENESIS" else ""),
+        }
+        for r in records
+    ])
+    c3.download_button("Export Summary CSV", summary_df.to_csv(index=False), "finai_audit_summary.csv", "text/csv", width="stretch")
+
+    st.dataframe(summary_df, width="stretch", hide_index=True)
+
+    for row in records[:25]:
+        with st.expander(f"Record #{row['id']} · {row['kind']} · {row['created_at'][:19].replace('T', ' ')}"):
+            st.json({"inputs": json.loads(row["input_json"]), "results": json.loads(row["result_json"])})
+            st.code(f"Block Hash   : {row['audit_hash']}\nPrevious Hash: {row['previous_hash']}", language="text")
 
 
 # ==================== ROUTING ====================
 
 workspace = sidebar()
-if workspace == "🏠 Home":
-    home_workspace()
-elif workspace == "💬 CA Copilot":
-    copilot_workspace()
-elif workspace == "📊 GST Desk":
-    gst_workspace()
-elif workspace == "📋 Income Tax":
-    tax_workspace()
-elif workspace == "📈 Capital Gains":
-    capital_gains_workspace()
-elif workspace == "🏢 Freelancer / MSME":
-    freelancer_workspace()
-elif workspace == "🏦 EMI Calculator":
-    emi_workspace()
-elif workspace == "🔍 Reconciliation":
-    reconciliation_workspace()
-elif workspace == "📚 Legal Knowledge":
-    legal_workspace()
-else:
-    audit_workspace()
+routes = {
+    "Overview": overview_workspace,
+    "Advisory Chat (RAG)": chatbot_workspace,
+    "CA Consultation": copilot_workspace,
+    "GST & Rule 88A": gst_workspace,
+    "Income Tax & HRA": tax_workspace,
+    "Capital Gains": capital_gains_workspace,
+    "MSME & TDS": msme_workspace,
+    "Loan Amortization": emi_workspace,
+    "GSTR-2B Reconciliation": reconciliation_workspace,
+    "Knowledge Base & Vectors": knowledge_workspace,
+    "Audit Ledger": audit_workspace,
+}
+routes[workspace]()
+

@@ -28,20 +28,32 @@ Desktop.ini
 $RECYCLE.BIN/
 .DS_Store
 
-# Database (local user data)
+# Database & Vector Cache (local user data & weights)
 finai.db
 finai.db-shm
 finai.db-wal
+.vector_cache/
 
-# Private research & hackathon assets
+# Private research, diary & scratch assets
 doc/
 document/
 documents/
+extracted_*/
+report_figures/
 *.docx
 *.doc
 *.pdf
 *.pptx
 *.ppt
+*.png
+*.jpg
+!rag_docs/*.pdf
+crc_paper_dump.txt
+backup_docx_dump.txt
+extracted_1_finai_doc.txt
+pdf_extracted_text.txt
+p5_text.txt
+scratch_paragraphs.txt
 
 # Logs
 *.log

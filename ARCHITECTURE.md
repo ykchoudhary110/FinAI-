@@ -1,61 +1,49 @@
-# FinAI Offline — Architecture & Safety Rules
+# FinAI Enterprise — Architecture & Safety Rules
 
 ```text
-User input / guided form
+User natural language / guided form
+        |
+        +---> Hybrid Offline RAG (SQLite FTS5 2.0x/1.5x + BGE-small ONNX Vectors)
+        |             |
+        v             v
+Deterministic Intent & Slot Parser ---- optional Local Ollama (qwen2.5:1.5b)
         |
         v
-Local deterministic parser ---- optional Ollama local model
+Smart Clarification (needs_classification -> quick-pick chips)
         |
         v
-Smart clarification (needs_classification → quick-pick chips)
+Versioned HSN/SAC Catalog (GST 2.0) + Date-Aware Rate Engine (resolve_rate)
         |
         v
-HSN/SAC candidate catalog + explicit user selection
+Deterministic Rule Engines (Income Tax + 87A Relief + Surcharge, Forward/Reverse GST,
+                            Rule 88A Set-Off, Capital Gains, 44ADA/44AD, EMI, TDS)
         |
         v
-Date-aware GST rate engine (effective_from / effective_to)
+Math Validation Guardrails (validate_gst, validate_income_tax, validate_rule_88a)
         |
         v
-Deterministic GST / income-tax / capital-gains / EMI rules
+Statutory Trace ("Why This Answer?") + Local Advisory Synthesis
         |
         v
-Math validation guardrails (CGST+SGST=GST, base+tax=total)
-        |
-        v
-"Why This Answer?" statutory trace
-        |
-        v
-User confirmation → Save
-        |
-        v
-SQLite record + SHA-256 hash chain + local export
+Append-Only SQLite Record + SHA-256 Hash Chain (verify_chain) + CSV / Tally XML / HTML
 ```
 
 ## Neuro-Symbolic Principle
 
-- **Neuro layer** (optional): Local LLM via Ollama (Qwen 2.5, Llama 3.2, Phi-3) handles ONLY natural language understanding — intent extraction, entity slot filling, conversational synthesis.
-- **Symbolic layer** (mandatory): Deterministic Python rule engines handle ALL calculations, rate lookups, arithmetic, and validation. No LLM ever performs tax math.
+- **Neuro & Vector Layers**:
+  - **Dense Vector Model**: `BAAI/bge-small-en-v1.5` (384-dim quantized ONNX via `fastembed`, cached in `.vector_cache/` and stored as SQLite BLOBs in `rag_vectors`).
+  - **Invoice OCR Scanner (Optional Lazy-Load)**: `rapidocr-onnxruntime` (`finai/ocr.py`) extracts text, GSTIN, invoice numbers, dates & totals from scanned bills offline on CPU (~6.5–8s per scan, 0 MB idle RAM).
+  - **Local LLM (Optional)**: Local Ollama (`qwen2.5:1.5b` default for CPU speed, `qwen2.5:3b` supported) handles ONLY grounded natural language commentary strictly bound to deterministic outputs and retrieved RAG chunks.
+- **Symbolic Layer (Mandatory)**: Deterministic Python `Decimal` rule engines execute ALL tax, GST, surcharge, marginal relief, Rule 88A, capital gains, TDS, and EMI arithmetic.
 
 ## Non-Negotiable Safety Rules
 
 1. A model never performs money calculations.
-2. A model never silently decides a low-confidence classification.
-3. The user must confirm the classification and place-of-supply facts before saving a GST transaction.
-4. A tax calculation only uses entered inputs; it never invents deductions.
-5. Every saved result stores inputs, output, preceding audit hash, timestamp, and current audit hash in the local SQLite database.
-6. Outputs are drafts, not filing-ready government submissions, until each official schema and statutory data set has been independently validated.
-7. Every GST rate returned must be traceable to a stored statutory rate record with notification citation, effective dates, and dataset version.
-8. When a product/service is unspecified, the system asks for clarification with quick-pick options — it never guesses a default rate.
-
-## Date-Aware Rate Engine
-
-The GST rate engine (`finai/gst_engine.py`) resolves rates by:
-1. Looking up the HSN/SAC code in the versioned master catalog
-2. Checking `effective_from` / `effective_to` against the transaction date
-3. Computing CGST/SGST (50/50 split) or IGST based on place of supply
-4. Flagging ITC eligibility, RCM applicability, cess rates, and Section 17(5) blocked credit
-5. Returning the source notification citation for every rate determination
+2. A model never silently guesses an unspecified HSN/SAC classification.
+3. Every saved computation is cryptographically chained (`previous_hash -> SHA-256`) and verifiable via `verify_chain()`.
+4. Outputs are verified compliance drafts and exports (Markdown, Print HTML, CSV, Tally XML), not direct GSTN/Income Tax portal filings.
+5. Every GST rate lookup validates transaction date against `effective_from` / `effective_to` windows (e.g., pre- vs post-Sept 22, 2025 GST 2.0 rates).
 
 ## Dataset Version
 
-Current: `2026.08` — includes 23 HSN/SAC master records covering major tariff chapters and SAC headings with CBIC notification references.
+Current: `2026.12` — includes **31 HSN/SAC rate records** across **29 unique codes** (covering pre/post GST 2.0 transitions), **19 curated statutory instruments**, and **8 downloaded official public documents** in `rag_docs/`.

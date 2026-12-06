@@ -3,13 +3,17 @@ from __future__ import annotations
 
 import pytest
 from finai.rules import (
-    gst, income_tax, capital_gains, emi, hra_exemption,
+    gst, gst_reverse, rule_88a_setoff, tds_estimate, income_tax, capital_gains, emi, hra_exemption,
     presumptive_44ada, presumptive_44ad, blocked_credit_17_5, rule_86b_check,
 )
 from finai.gst_engine import resolve_rate
-from finai.validators import validate_gst
+from finai.validators import validate_gst, validate_income_tax, validate_rule_88a
 from finai.catalog import by_code, find_candidates, CATALOG
 from finai.parser import parse_transaction
+from finai.rag import search_hybrid, stats as rag_stats, list_documents, compare_retrieval_modes
+from finai.chatbot import answer_query
+from finai.ocr import extract_invoice_fields, scan_invoice_image
+import finai.storage as storage
 
 
 # ==================== GST rules ====================
@@ -259,3 +263,139 @@ class TestParser:
     def test_no_classification_needed(self):
         r = parse_transaction("sold 5 office chairs for 45000")
         assert r["needs_classification"] is False
+
+
+# ==================== Upgraded Rules (Marginal Relief, Surcharge, Reverse GST, Rule 88A) ====================
+
+class TestUpgradedRules:
+    def test_section_87a_marginal_relief(self):
+        # Gross 12,85,000 - 75,000 std ded = 12,10,000 taxable (10,000 excess over 12L)
+        t = income_tax(1285000, "new")
+        assert t["taxable_income"] == 1210000.0
+        assert t["marginal_relief"] > 0
+        assert t["total_tax"] == 10400.0  # 10,000 + 4% cess
+        assert validate_income_tax(t)["valid"] is True
+
+    def test_high_income_surcharge(self):
+        t = income_tax(8000000, "new")
+        assert t["surcharge"] > 0
+        assert validate_income_tax(t)["valid"] is True
+
+    def test_reverse_gst(self):
+        r = gst_reverse(118000, 18, False)
+        assert r["taxable_value"] == 100000.0
+        assert r["gst_amount"] == 18000.0
+        assert r["cgst"] == 9000.0
+        assert validate_gst(r["taxable_value"], r["gst_amount"], r["cgst"], r["sgst"], r["igst"], r["invoice_total"], False)["valid"] is True
+
+    def test_date_aware_gst_2_0_cement(self):
+        pre = resolve_rate("2523", transaction_date="2025-09-21")
+        post = resolve_rate("2523", transaction_date="2025-09-22")
+        assert pre.rate == 28.0
+        assert post.rate == 18.0
+
+    def test_rule_88a_setoff(self):
+        res = rule_88a_setoff(100000, 80000, 80000, 150000, 40000, 20000)
+        assert res["cash_payable"]["total"] == 50000.0
+        assert res["igst_exhausted_first"] is True
+        assert validate_rule_88a(res)["valid"] is True
+
+
+# ==================== Hybrid RAG, Chatbot & Audit Chain ====================
+
+class TestRAGChatbotAndAudit:
+    def test_hybrid_rag_colloquial_and_gst2(self):
+        assert rag_stats()["total_chunks"] >= 19
+        hits_dinner = search_hybrid("can i claim gst back on client restaurant dinner", top_k=3)
+        assert hits_dinner and hits_dinner[0]["doc_id"] == "DOC_08"
+        hits_gst2 = search_hybrid("GST 2.0 rate on cement and ACs", top_k=3)
+        assert hits_gst2 and any(h["doc_id"] == "DOC_16" for h in hits_gst2)
+
+    def test_chatbot_deterministic_grounding(self):
+        res = answer_query("I sold laptops for Rs 80,000 interstate", use_ollama=False, auto_save=False)
+        assert res["computation"]["intent"] == "gst_calculation"
+        assert res["computation"]["calc"]["igst"] == 14400.0
+        assert len(res["rag_hits"]) > 0
+
+    def test_audit_chain_tamper_detection(self, tmp_path, monkeypatch):
+        test_db = tmp_path / "test_finai.db"
+        monkeypatch.setattr(storage, "DB_PATH", test_db)
+        storage.save("test_tx", {"a": 1}, {"b": 2})
+        storage.save("test_tx", {"a": 3}, {"b": 4})
+        assert storage.verify_chain()["valid"] is True
+        # Tamper with record #1
+        with storage.connection() as conn:
+            conn.execute("UPDATE transactions SET result_json = '{\"b\":999}' WHERE id = 1")
+        v = storage.verify_chain()
+        assert v["valid"] is False
+        assert len(v["tampered_ids"]) >= 1
+
+    def test_tds_and_document_registry_and_ablation(self):
+        t = tds_estimate(100000, "194J_PROF")
+        assert t["tds_deducted"] == 10000.0
+        assert t["net_payable"] == 90000.0
+
+        s = rag_stats()
+        assert s["vector_count"] >= 19
+        reg = list_documents()
+        assert len(reg["statutes"]) == 19
+        assert len(reg["files"]) >= 8
+
+        modes = compare_retrieval_modes("client restaurant dinner gst", top_k=2)
+        assert len(modes) == 3
+        assert modes["Hybrid Neural + Weighted RAG"][0]["doc_id"] == "DOC_08"
+
+    def test_parser_paid_expenses_and_rule88a_chat(self):
+        p = parse_transaction("Paid 25000 for client restaurant dinner")
+        assert p["transaction_type"] == "purchase"
+        assert p["candidates"][0]["code"] == "2106"
+
+        p2 = parse_transaction("Sold Portland cement for 1,20,000")
+        assert p2["candidates"][0]["code"] == "2523"
+
+        r88 = answer_query(
+            "Setoff IGST output 100000 CGST 80000 SGST 80000 with IGST ITC 150000 CGST 40000 SGST 20000",
+            use_ollama=False,
+            auto_save=False,
+        )
+        assert r88["computation"]["intent"] == "rule_88a_setoff"
+        assert r88["computation"]["calc"]["cash_payable"]["total"] == 50000.0
+
+    def test_rag_benchmark_formal_and_colloquial_100pct(self):
+        from run_real_benchmark import QUERIES
+        for qid, qtype, target_doc, qtext in QUERIES:
+            hits = search_hybrid(qtext, top_k=1)
+            assert hits and hits[0]["doc_id"] == target_doc, f"{qid} ({qtype}) missed: expected {target_doc}, got {hits}"
+
+    def test_all_ui_workspaces_render(self):
+        from pathlib import Path
+        from streamlit.testing.v1 import AppTest
+        app_path = Path(__file__).resolve().parent.parent / "app.py"
+        at = AppTest.from_file(str(app_path), default_timeout=20)
+        at.run()
+        assert not at.exception
+        for ws in list(at.sidebar.radio[0].options):
+            at.sidebar.radio[0].set_value(ws).run()
+            assert not at.exception, f"UI error in workspace {ws}: {at.exception}"
+
+    def test_invoice_ocr_extraction(self):
+        import io
+        from PIL import Image, ImageDraw
+        sample_text = (
+            "TAX INVOICE\nSupplier: TechMart India\nGSTIN: 27AAACT2727Q1ZW\n"
+            "Invoice No: INV-2026-409\nDate: 2026-10-15\nItem: 2 Laptops\nGrand Total: Rs 118000"
+        )
+        fields = extract_invoice_fields(sample_text)
+        assert "27AAACT2727Q1ZW" in fields["gstins"]
+        assert fields["invoice_no"] == "INV-2026-409"
+        assert fields["amount"] == 118000.0
+        assert fields["parsed"]["candidates"][0]["code"] == "8471"
+
+        img = Image.new("RGB", (600, 260), "white")
+        d = ImageDraw.Draw(img)
+        d.text((20, 20), "TAX INVOICE\nGSTIN: 27AAACT2727Q1ZW\nInvoice No: INV-99\nItem: Laptop\nGrand Total: Rs 59000", fill="black")
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        res = scan_invoice_image(buf.getvalue())
+        assert res["avg_confidence"] > 50.0
+        assert res["amount"] == 59000.0

@@ -28,38 +28,46 @@ class GstRateResult:
     is_valid_for_date: bool
 
 
+def _parse_date(transaction_date: str | None) -> date:
+    if not transaction_date:
+        return date.today()
+    try:
+        if "/" in transaction_date:
+            parts = transaction_date.split("/")
+            return date(int(parts[2]), int(parts[1]), int(parts[0]))
+        return date.fromisoformat(transaction_date)
+    except (ValueError, IndexError):
+        return date.today()
+
+
 def resolve_rate(code: str, transaction_date: str | None = None, is_interstate: bool = False) -> GstRateResult:
-    """
-    Resolve GST rate for a given HSN/SAC code.
-    - Validates the code exists in the master catalog
-    - Checks the transaction date falls within effective_from / effective_to
-    - Computes CGST/SGST (50/50) or IGST based on interstate flag
-    - Raises ValueError for unknown codes
-    """
-    # Find in catalog
-    item = by_code(code.strip())
+    """Resolve GST rate for a given HSN/SAC code with full effective-date window matching."""
+    clean_code = code.strip()
+    tx_date = _parse_date(transaction_date) if transaction_date else None
+    iso_date = tx_date.isoformat() if tx_date else None
+
+    item = by_code(clean_code, iso_date)
     if item is None:
-        # Try prefix match (e.g. 84716040 matches under 8471)
-        for candidate in CATALOG:
-            if code.startswith(candidate["code"]) or candidate["code"].startswith(code):
-                item = candidate
-                break
+        # Prefix match preferring matching date window
+        prefix_matches = [
+            c for c in CATALOG
+            if clean_code.startswith(c["code"]) or c["code"].startswith(clean_code)
+        ]
+        if prefix_matches:
+            if iso_date:
+                for c in prefix_matches:
+                    if iso_date >= c["effective_from"] and (c.get("effective_to") is None or iso_date <= c["effective_to"]):
+                        item = c
+                        break
+            if item is None:
+                active = [c for c in prefix_matches if c.get("effective_to") is None]
+                item = active[-1] if active else prefix_matches[-1]
+
     if item is None:
         raise ValueError(f"Unrecognized HSN/SAC code: {code}. Cannot determine rate.")
-    
-    # Parse and validate date
+
     is_valid_for_date = True
-    if transaction_date:
-        # Parse YYYY-MM-DD or DD/MM/YYYY
-        try:
-            if "/" in transaction_date:
-                parts = transaction_date.split("/")
-                tx_date = date(int(parts[2]), int(parts[1]), int(parts[0]))
-            else:
-                tx_date = date.fromisoformat(transaction_date)
-        except (ValueError, IndexError):
-            tx_date = date.today()
-        
+    if tx_date is not None:
         eff_from = date.fromisoformat(item["effective_from"])
         if tx_date < eff_from:
             is_valid_for_date = False
@@ -67,14 +75,14 @@ def resolve_rate(code: str, transaction_date: str | None = None, is_interstate: 
             eff_to = date.fromisoformat(item["effective_to"])
             if tx_date > eff_to:
                 is_valid_for_date = False
-    
+
     rate = item["rate"]
     if is_interstate:
         cgst_rate, sgst_rate, igst_rate = 0.0, 0.0, rate
     else:
         half = money(rate / 2)
         cgst_rate, sgst_rate, igst_rate = half, half, 0.0
-    
+
     return GstRateResult(
         code=item["code"],
         name=item["name"],

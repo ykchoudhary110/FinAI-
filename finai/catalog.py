@@ -1,6 +1,7 @@
 from __future__ import annotations
+import re
 
-DATASET_VERSION = "2026.08"
+DATASET_VERSION = "2026.12"
 
 CATALOG = [
     {
@@ -114,11 +115,11 @@ CATALOG = [
     {
         "code": "2501",
         "kind": "HSN",
-        "name": "Cement (Portland)",
-        "aliases": ["cement", "portland", "construction material"],
-        "rate": 28.0,
-        "itc": True,
-        "source": "Notification No. 01/2017-Central Tax (Rate), Schedule IV",
+        "name": "Salt (table & industrial)",
+        "aliases": ["salt", "table salt", "rock salt"],
+        "rate": 0.0,
+        "itc": False,
+        "source": "Notification No. 02/2017-Central Tax (Rate), Schedule Exempt",
         "chapter": "25",
         "heading": "2501",
         "subheading": "",
@@ -204,7 +205,7 @@ CATALOG = [
     {
         "code": "8415",
         "kind": "HSN",
-        "name": "Air conditioners",
+        "name": "Air conditioners (Pre-GST 2.0)",
         "aliases": ["air conditioners", "ac", "cooling"],
         "rate": 28.0,
         "itc": True,
@@ -212,8 +213,152 @@ CATALOG = [
         "chapter": "84",
         "heading": "8415",
         "subheading": "",
-        "technical_description": "Air conditioning machines",
+        "technical_description": "Air conditioning machines (prior to 56th GST Council rationalization)",
         "effective_from": "2017-07-01",
+        "effective_to": "2025-09-21",
+        "cess_rate": 0.0,
+        "rcm_applicable": False,
+        "blocked_reason": ""
+    },
+    {
+        "code": "8415",
+        "kind": "HSN",
+        "name": "Air conditioners (GST 2.0)",
+        "aliases": ["air conditioners", "ac", "cooling"],
+        "rate": 18.0,
+        "itc": True,
+        "source": "56th GST Council / Central Tax (Rate) Sept 2025 Rationalization",
+        "chapter": "84",
+        "heading": "8415",
+        "subheading": "",
+        "technical_description": "Air conditioning machines rationalized from 28% to 18%",
+        "effective_from": "2025-09-22",
+        "effective_to": None,
+        "cess_rate": 0.0,
+        "rcm_applicable": False,
+        "blocked_reason": ""
+    },
+    {
+        "code": "2523",
+        "kind": "HSN",
+        "name": "Portland Cement (Pre-GST 2.0)",
+        "aliases": ["cement", "portland cement", "opc", "ppc"],
+        "rate": 28.0,
+        "itc": True,
+        "source": "Notification No. 01/2017-Central Tax (Rate), Schedule IV",
+        "chapter": "25",
+        "heading": "2523",
+        "subheading": "",
+        "technical_description": "Portland cement, aluminous cement (prior to 22-Sep-2025)",
+        "effective_from": "2017-07-01",
+        "effective_to": "2025-09-21",
+        "cess_rate": 0.0,
+        "rcm_applicable": False,
+        "blocked_reason": ""
+    },
+    {
+        "code": "2523",
+        "kind": "HSN",
+        "name": "Portland Cement (GST 2.0)",
+        "aliases": ["cement", "portland cement", "opc", "ppc", "construction"],
+        "rate": 18.0,
+        "itc": True,
+        "source": "56th GST Council / Sept 2025 Rationalization",
+        "chapter": "25",
+        "heading": "2523",
+        "subheading": "",
+        "technical_description": "Portland cement reduced from 28% to 18% standard rate",
+        "effective_from": "2025-09-22",
+        "effective_to": None,
+        "cess_rate": 0.0,
+        "rcm_applicable": False,
+        "blocked_reason": ""
+    },
+    {
+        "code": "870321",
+        "kind": "HSN",
+        "name": "Small passenger cars <=1200cc (GST 2.0)",
+        "aliases": ["small car", "small passenger car", "hatchback", "compact car"],
+        "rate": 18.0,
+        "itc": False,
+        "source": "56th GST Council / Sept 2025 Rationalization",
+        "chapter": "87",
+        "heading": "8703",
+        "subheading": "870321",
+        "technical_description": "Small passenger motor cars rationalized to 18% (ITC blocked u/s 17(5)(a))",
+        "effective_from": "2025-09-22",
+        "effective_to": None,
+        "cess_rate": 0.0,
+        "rcm_applicable": False,
+        "blocked_reason": "Section 17(5)(a)"
+    },
+    {
+        "code": "3401",
+        "kind": "HSN",
+        "name": "Soap, toothpaste & personal care essentials (GST 2.0)",
+        "aliases": ["soap", "toothpaste", "toiletries", "shampoo", "hair oil"],
+        "rate": 5.0,
+        "itc": True,
+        "source": "56th GST Council / Sept 2025 Merit Rate",
+        "chapter": "34",
+        "heading": "3401",
+        "subheading": "",
+        "technical_description": "Household toiletries shifted from 18% to 5% merit rate",
+        "effective_from": "2025-09-22",
+        "effective_to": None,
+        "cess_rate": 0.0,
+        "rcm_applicable": False,
+        "blocked_reason": ""
+    },
+    {
+        "code": "0405",
+        "kind": "HSN",
+        "name": "Butter, ghee and dairy spreads (GST 2.0)",
+        "aliases": ["butter", "ghee", "cheese", "dairy"],
+        "rate": 5.0,
+        "itc": True,
+        "source": "56th GST Council / Sept 2025 Merit Rate",
+        "chapter": "04",
+        "heading": "0405",
+        "subheading": "",
+        "technical_description": "Butter and dairy fats shifted from 12% to 5%",
+        "effective_from": "2025-09-22",
+        "effective_to": None,
+        "cess_rate": 0.0,
+        "rcm_applicable": False,
+        "blocked_reason": ""
+    },
+    {
+        "code": "2202",
+        "kind": "HSN",
+        "name": "Aerated & caffeinated beverages (GST 2.0 Special Rate)",
+        "aliases": ["aerated", "soda", "soft drink", "caffeinated beverage", "cola"],
+        "rate": 40.0,
+        "itc": True,
+        "source": "56th GST Council Special Sin & Luxury Rate",
+        "chapter": "22",
+        "heading": "2202",
+        "subheading": "",
+        "technical_description": "Aerated/sweetened/caffeinated drinks under 40% special rate",
+        "effective_from": "2025-09-22",
+        "effective_to": None,
+        "cess_rate": 0.0,
+        "rcm_applicable": False,
+        "blocked_reason": ""
+    },
+    {
+        "code": "9971",
+        "kind": "SAC",
+        "name": "Individual life & health insurance policies (GST 2.0 Exempt)",
+        "aliases": ["life insurance", "health insurance", "insurance policy", "term plan"],
+        "rate": 0.0,
+        "itc": False,
+        "source": "56th GST Council Exemption (Sept 2025)",
+        "chapter": "99",
+        "heading": "9971",
+        "subheading": "",
+        "technical_description": "Individual life and health insurance policies exempted from GST",
+        "effective_from": "2025-09-22",
         "effective_to": None,
         "cess_rate": 0.0,
         "rcm_applicable": False,
@@ -420,15 +565,35 @@ CATALOG = [
 ]
 
 def find_candidates(text: str) -> list[dict]:
-    """Score catalog items against natural language text. Return sorted by relevance."""
+    """Score catalog items against natural language text, preferring exact multi-word & active entries."""
     q = text.lower()
     scored = []
-    for item in CATALOG:
-        score = sum(1 for token in item["aliases"] if token in q)
-        if score:
+    seen_codes = set()
+    # Prefer active (effective_to is None) entries first
+    ordered = sorted(CATALOG, key=lambda x: (x.get("effective_to") is not None, x["code"]))
+    for item in ordered:
+        if item["code"] in seen_codes:
+            continue
+        score = 0.0
+        for token in item["aliases"]:
+            if re.search(rf"\b{re.escape(token)}\b", q) or (len(token) > 3 and token in q):
+                score += (len(token.split()) * 3.0) + (len(token) * 0.08)
+        if score > 0:
+            seen_codes.add(item["code"])
             scored.append((score, item))
     return [item for _, item in sorted(scored, key=lambda x: x[0], reverse=True)]
 
-def by_code(code: str) -> dict | None:
-    """Direct lookup by HSN or SAC code."""
-    return next((item for item in CATALOG if item["code"] == code), None)
+def by_code(code: str, transaction_date: str | None = None) -> dict | None:
+    """Direct lookup by HSN or SAC code, optionally filtered by transaction date (YYYY-MM-DD)."""
+    matches = [item for item in CATALOG if item["code"] == code]
+    if not matches:
+        return None
+    if transaction_date:
+        for item in matches:
+            eff_from = item["effective_from"]
+            eff_to = item.get("effective_to")
+            if transaction_date >= eff_from and (eff_to is None or transaction_date <= eff_to):
+                return item
+    # Default to current open-ended record if available
+    active = [m for m in matches if m.get("effective_to") is None]
+    return active[-1] if active else matches[-1]
