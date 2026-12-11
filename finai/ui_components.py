@@ -146,24 +146,54 @@ html, body, [class*="st-"] {
 }
 header[data-testid="stHeader"] {
   background: transparent !important;
-  height: 2.4rem !important;
+  height: 2.9rem !important;
+  z-index: 999990 !important;
   pointer-events: none;
 }
 [data-testid="stToolbar"] {
   background: transparent !important;
   pointer-events: none;
-  left: 0.5rem;
+  left: 0.75rem;
   right: auto;
 }
 [data-testid="stExpandSidebarButton"],
 [data-testid="stSidebarCollapseButton"] {
   pointer-events: auto !important;
   visibility: visible !important;
-  color: var(--ink-subtle);
+}
+[data-testid="stExpandSidebarButton"] button,
+[data-testid="stExpandSidebarButton"]:not(:has(button)) {
+  pointer-events: auto !important;
+  visibility: visible !important;
+  background-color: #FFFFFF !important;
+  color: #0F172A !important;
+  border: 1px solid #CBD5E1 !important;
+  border-radius: 6px !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.10) !important;
+  opacity: 1 !important;
+  width: 2.15rem !important;
+  height: 2.15rem !important;
+  z-index: 999991 !important;
+}
+[data-testid="stExpandSidebarButton"] button:hover,
+[data-testid="stExpandSidebarButton"]:not(:has(button)):hover {
+  background-color: #EFF6FF !important;
+  border-color: #1D4ED8 !important;
+  color: #1D4ED8 !important;
+}
+[data-testid="stSidebarCollapseButton"] button,
+[data-testid="stSidebarCollapseButton"]:not(:has(button)) {
+  color: #94A3B8 !important;
+  border-radius: 6px !important;
+}
+[data-testid="stSidebarCollapseButton"] button:hover,
+[data-testid="stSidebarCollapseButton"]:not(:has(button)):hover {
+  color: #FFFFFF !important;
+  background: rgba(255, 255, 255, 0.10) !important;
 }
 [data-testid="stMainBlockContainer"] {
   max-width: 1280px;
-  padding: 0.75rem 2rem 2.75rem 2rem !important;
+  padding: 2.95rem 2rem 2.75rem 2rem !important;
 }
 
 /* Sidebar Navigation */
