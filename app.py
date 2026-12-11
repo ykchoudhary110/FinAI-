@@ -67,7 +67,6 @@ st.set_page_config(
 )
 
 ensure_indexed()
-st.html(THEME_CSS)
 
 WORKSPACES = [
     "Overview",
@@ -85,7 +84,7 @@ WORKSPACES = [
 
 
 def navigate(target: str) -> None:
-    st.session_state.workspace = target
+    st.session_state["_pending_nav"] = target
 
 
 def page_header(
@@ -161,7 +160,11 @@ def _apply_exempt_hra(exempt_val: float) -> None:
 # ==================== SIDEBAR ====================
 
 
-def sidebar() -> str:
+def sidebar(current_title: str, pages: dict[str, st.Page]) -> None:
+    if "workspace" not in st.session_state or st.session_state.get("_last_page_title") != current_title:
+        st.session_state["workspace"] = current_title
+        st.session_state["_last_page_title"] = current_title
+
     with st.sidebar:
         st.html(
             '<div class="brand-sub">Compliance Intelligence</div>'
@@ -179,7 +182,10 @@ def sidebar() -> str:
             f'<div class="sb-pill"><span class="dot-blue"></span><span>{rstats["total_chunks"]} Chunks · {rstats["vector_count"]} Vectors</span></div>'
         )
         st.divider()
-        return st.radio("Navigation", WORKSPACES, key="workspace", label_visibility="collapsed")
+        chosen = st.radio("Navigation", WORKSPACES, key="workspace", label_visibility="collapsed")
+
+    if chosen != current_title:
+        st.switch_page(pages[chosen])
 
 
 # ==================== CONSULTATION LOGIC ====================
@@ -1440,18 +1446,31 @@ def audit_workspace() -> None:
 
 # ==================== ROUTING ====================
 
-workspace = sidebar()
-routes = {
-    "Overview": overview_workspace,
-    "Advisory Chat (RAG)": chatbot_workspace,
-    "CA Consultation": copilot_workspace,
-    "GST & Rule 88A": gst_workspace,
-    "Income Tax & HRA": tax_workspace,
-    "Capital Gains": capital_gains_workspace,
-    "MSME & TDS": msme_workspace,
-    "Loan Amortization": emi_workspace,
-    "GSTR-2B Reconciliation": reconciliation_workspace,
-    "Knowledge Base & Vectors": knowledge_workspace,
-    "Audit Ledger": audit_workspace,
+WORKSPACE_SPECS = [
+    ("Overview", "overview", overview_workspace),
+    ("Advisory Chat (RAG)", "advisory-chat", chatbot_workspace),
+    ("CA Consultation", "ca-consultation", copilot_workspace),
+    ("GST & Rule 88A", "gst-rule-88a", gst_workspace),
+    ("Income Tax & HRA", "income-tax-hra", tax_workspace),
+    ("Capital Gains", "capital-gains", capital_gains_workspace),
+    ("MSME & TDS", "msme-tds", msme_workspace),
+    ("Loan Amortization", "loan-amortization", emi_workspace),
+    ("GSTR-2B Reconciliation", "gstr-2b-reconciliation", reconciliation_workspace),
+    ("Knowledge Base & Vectors", "knowledge-base", knowledge_workspace),
+    ("Audit Ledger", "audit-ledger", audit_workspace),
+]
+
+PAGES = {
+    title: st.Page(fn, title=title, url_path=slug, default=(i == 0))
+    for i, (title, slug, fn) in enumerate(WORKSPACE_SPECS)
 }
-routes[workspace]()
+
+current_page = st.navigation(list(PAGES.values()), position="hidden")
+
+pending_target = st.session_state.pop("_pending_nav", None)
+if pending_target and pending_target in PAGES and pending_target != current_page.title:
+    st.switch_page(PAGES[pending_target])
+
+st.html(THEME_CSS)
+sidebar(current_page.title, PAGES)
+current_page.run()
