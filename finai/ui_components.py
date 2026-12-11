@@ -9,7 +9,87 @@ import pandas as pd
 
 from finai.rules import income_tax
 
-THEME_CSS = """
+
+@alt.theme.register("finai", enable=True)
+def finai_theme() -> alt.theme.ThemeConfig:
+    ax = dict(
+        grid=True,
+        gridColor="#EEF2F7",
+        domain=False,
+        ticks=False,
+        labelFont="IBM Plex Mono",
+        labelFontSize=10.5,
+        labelColor="#64748B",
+        titleFont="Inter",
+        titleFontSize=10.5,
+        titleFontWeight=600,
+        titleColor="#475569",
+        titlePadding=8,
+        labelPadding=6,
+    )
+    return alt.theme.ThemeConfig({
+        "config": {
+            "background": "transparent",
+            "view": {"stroke": "transparent"},
+            "font": "Inter",
+            "axis": ax,
+            "axisX": {**ax, "grid": False},
+            "legend": {
+                "orient": "top",
+                "direction": "horizontal",
+                "title": None,
+                "labelFont": "Inter",
+                "labelFontSize": 11,
+                "labelColor": "#475569",
+                "symbolSize": 90,
+                "padding": 0,
+                "offset": 6,
+            },
+            "range": {"category": ["#0F172A", "#1D4ED8", "#047857", "#D97706", "#B91C1C", "#64748B"]},
+            "line": {"strokeWidth": 2.25},
+            "bar": {"cornerRadiusEnd": 2},
+            "title": {
+                "font": "Inter",
+                "fontSize": 12,
+                "fontWeight": 600,
+                "anchor": "start",
+                "color": "#0F172A",
+            },
+        }
+    })
+
+
+NAV_ICONS = {
+    1: "M3 3h7v9H3z M14 3h7v5h-7z M14 12h7v9h-7z M3 16h7v5H3z",
+    2: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
+    3: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+    4: "M19 5L5 19 M6.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M17.5 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
+    5: "M3 21h18 M5 21V10 M9 21V10 M15 21V10 M19 21V10 M12 3L3 9h18z",
+    6: "M3 17l6-6 4 4 8-8 M15 7h6v6",
+    7: "M3 7h18v13H3z M8 7V4h8v3",
+    8: "M4 20h16 M7 20v-6 M12 20V8 M17 20v-9",
+    9: "M7 7h13l-4-4 M17 17H4l4 4",
+    10: "M4 5.5C4 4.1 7.6 3 12 3s8 1.1 8 2.5S16.4 8 12 8 4 6.9 4 5.5z M4 5.5v13C4 19.9 7.6 21 12 21s8-1.1 8-2.5v-13 M4 12c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5",
+    11: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z M9 12l2 2 4-4",
+}
+_RG = 'section[data-testid="stSidebar"] div[role="radiogroup"] > label'
+
+
+def _icon_rule(i: int, d: str) -> str:
+    url = (
+        'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' '
+        'fill=\'none\' stroke=\'black\' stroke-width=\'2\' stroke-linecap=\'round\' stroke-linejoin=\'round\''
+        f'%3E%3Cpath d=\'{d}\'/%3E%3C/svg%3E")'
+    )
+    return (
+        f"{_RG}:nth-of-type({i}) [data-testid='stMarkdownContainer'] p::before"
+        f"{{-webkit-mask-image:{url};mask-image:{url};}}"
+    )
+
+
+ICON_CSS = "".join(_icon_rule(i, d) for i, d in NAV_ICONS.items())
+
+_BASE_CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
 
@@ -19,12 +99,15 @@ THEME_CSS = """
   --surface-muted: #F1F5F9;
   --border: #E2E8F0;
   --border-strong: #CBD5E1;
+  --line: #E2E8F0;
   --ink: #0F172A;
   --ink-muted: #475569;
   --ink-subtle: #64748B;
+  --mute: #64748B;
   --navy: #0B1221;
   --navy-hover: #141F35;
   --accent: #1D4ED8;
+  --blue: #1D4ED8;
   --accent-soft: #EFF6FF;
   --emerald: #047857;
   --emerald-bg: #ECFDF5;
@@ -35,6 +118,11 @@ THEME_CSS = """
   --crimson: #B91C1C;
   --crimson-bg: #FEF2F2;
   --crimson-border: #FECACA;
+  --shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 1px 1px rgba(15, 23, 42, .03);
+}
+
+html, body, [class*="st-"] {
+  font-feature-settings: "cv11", "tnum" 0;
 }
 
 .stApp {
@@ -44,8 +132,16 @@ THEME_CSS = """
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
+.num, [data-testid="stMetricValue"], .fin-stmt td.num, .kpi-v {
+  font-family: 'IBM Plex Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum", "zero" 0;
+}
+
 /* Chrome & Top Header Bar (keep expand/collapse sidebar buttons functional) */
-#MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"] {
+#MainMenu, footer, [data-testid="stDecoration"],
+[data-testid="stToolbarActions"], [data-testid="stMainMenu"],
+[data-testid="stAppDeployButton"], [data-testid="stStatusWidget"] {
   display: none !important;
 }
 header[data-testid="stHeader"] {
@@ -53,9 +149,16 @@ header[data-testid="stHeader"] {
   height: 2.4rem !important;
   pointer-events: none;
 }
+[data-testid="stToolbar"] {
+  background: transparent !important;
+  pointer-events: none;
+  left: 0.5rem;
+  right: auto;
+}
 [data-testid="stExpandSidebarButton"],
 [data-testid="stSidebarCollapseButton"] {
-  pointer-events: auto;
+  pointer-events: auto !important;
+  visibility: visible !important;
   color: var(--ink-subtle);
 }
 [data-testid="stMainBlockContainer"] {
@@ -63,7 +166,7 @@ header[data-testid="stHeader"] {
   padding: 0.75rem 2rem 2.75rem 2rem !important;
 }
 
-/* Sidebar Navigation (Zero Radio Circles + Grouped Micro-Headers + Active Rail) */
+/* Sidebar Navigation */
 [data-testid="stSidebar"] {
   background-color: var(--navy);
   border-right: 1px solid #1E293B;
@@ -72,8 +175,8 @@ header[data-testid="stHeader"] {
   padding-top: 0.9rem;
 }
 [data-testid="stSidebar"] hr {
-  margin: 0.65rem 0;
-  border-color: #1E293B;
+  margin: 0.65rem 0 !important;
+  border-color: #1E293B !important;
 }
 [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {
   color: #64748B !important;
@@ -81,9 +184,9 @@ header[data-testid="stHeader"] {
   font-family: 'IBM Plex Mono', monospace;
 }
 .brand-sub {
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   font-weight: 600;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: #60A5FA;
   margin-bottom: 0.15rem;
@@ -103,67 +206,25 @@ header[data-testid="stHeader"] {
   border: 1px solid #24324B;
   border-radius: 6px;
   padding: 0.42rem 0.65rem;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
+  font-family: 'IBM Plex Mono', monospace;
   color: #CBD5E1;
   margin-bottom: 0.4rem;
 }
 .dot-green { width: 7px; height: 7px; border-radius: 50%; background: #10B981; display: inline-block; flex-shrink: 0; }
 .dot-blue { width: 7px; height: 7px; border-radius: 50%; background: #3B82F6; display: inline-block; flex-shrink: 0; }
 
-/* Hide BaseWeb radio circle indicator completely inside sidebar */
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child {
+/* Hide BaseWeb radio circle indicator completely in sidebar and main segmented radios */
+[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"] div:has(+ [data-testid="stMarkdownContainer"]),
+[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child,
+[data-testid="stMain"] [data-testid="stRadio"] label[data-baseweb="radio"] div:has(+ [data-testid="stMarkdownContainer"]),
+[data-testid="stMain"] [data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child {
   display: none !important;
 }
 [data-testid="stSidebar"] [data-testid="stRadio"] input[type="radio"] {
   position: absolute;
   opacity: 0;
   pointer-events: none;
-}
-[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] {
-  gap: 2px;
-}
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"] {
-  width: 100%;
-  margin: 0;
-  padding: 0.42rem 0.72rem;
-  border-radius: 6px;
-  border-left: 2px solid transparent;
-  transition: background-color 0.12s ease, border-color 0.12s ease;
-  cursor: pointer;
-  position: relative;
-}
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"]:hover {
-  background-color: var(--navy-hover);
-}
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"] [data-testid="stMarkdownContainer"] p {
-  color: #94A3B8;
-  font-size: 0.84rem;
-  font-weight: 500;
-  line-height: 1.3;
-  margin: 0;
-}
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"]:hover [data-testid="stMarkdownContainer"] p {
-  color: #E2E8F0;
-}
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) {
-  background: rgba(59, 130, 246, 0.16) !important;
-  border-left: 2px solid #3B82F6 !important;
-}
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) [data-testid="stMarkdownContainer"] p {
-  color: #FFFFFF !important;
-  font-weight: 600 !important;
-}
-/* Visual section separators across the 11 nav options (keeps 1 radio widget) */
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"]:nth-of-type(4),
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"]:nth-of-type(9) {
-  margin-top: 0.7rem;
-  border-top: 1px solid #1E293B;
-  padding-top: 0.65rem;
-}
-
-/* Segmented Control look for radios in Main Canvas */
-[data-testid="stMain"] [data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child {
-  display: none !important;
 }
 [data-testid="stMain"] [data-testid="stRadio"] div[role="radiogroup"] {
   display: inline-flex;
@@ -180,7 +241,7 @@ header[data-testid="stHeader"] {
   cursor: pointer;
 }
 [data-testid="stMain"] [data-testid="stRadio"] label[data-baseweb="radio"] p {
-  font-size: 0.82rem;
+  font-size: 0.80rem;
   color: var(--ink-muted);
   margin: 0;
 }
@@ -196,95 +257,133 @@ header[data-testid="stHeader"] {
 /* Workspace Topbar */
 .ws-topbar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-end;
-  gap: 1rem;
-  padding-bottom: 0.85rem;
-  margin-bottom: 1rem;
-  border-bottom: 1px solid var(--border);
+  gap: 0.75rem 1.25rem;
+  padding-bottom: 0.9rem;
+  margin-bottom: 1.1rem;
+  border-bottom: 1px solid var(--line);
+}
+.ws-topbar > div:first-child {
+  flex: 1 1 320px;
+  min-width: 0;
 }
 .ws-crumb {
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 0.69rem;
+  font-size: 0.66rem;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--accent);
-  margin-bottom: 0.18rem;
+  letter-spacing: 0.14em;
+  color: #94A3B8;
+  margin-bottom: 0.22rem;
+}
+.ws-crumb-leaf {
+  color: var(--blue);
 }
 .ws-title {
-  font-size: 1.52rem;
-  font-weight: 700;
-  letter-spacing: -0.025em;
+  font-size: 1.5rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
   color: var(--ink);
   margin: 0;
-  line-height: 1.2;
+  line-height: 1.15;
 }
 .ws-sub {
-  font-size: 0.86rem;
-  color: var(--ink-muted);
-  margin: 0.25rem 0 0 0;
+  font-size: 0.84rem;
+  color: var(--mute);
+  margin: 0.28rem 0 0 0;
+  max-width: 62ch;
+  line-height: 1.42;
 }
 .ws-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
-  flex-shrink: 0;
+  gap: 0.38rem;
+  max-width: 100%;
 }
 .ws-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 24px;
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 0.70rem;
+  font-size: 0.68rem;
   font-weight: 500;
-  padding: 0.22rem 0.52rem;
-  border-radius: 4px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  padding: 0 0.55rem;
+  border-radius: 5px;
+  background: transparent;
+  border: 1px solid #CBD5E1;
   color: var(--ink-muted);
+}
+.ws-chip::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #94A3B8;
+  flex-shrink: 0;
 }
 .ws-chip-ok {
   background: var(--emerald-bg);
   border-color: var(--emerald-border);
   color: var(--emerald);
 }
+.ws-chip-ok::before {
+  background: var(--emerald);
+}
+.ws-chip-warn {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+  color: var(--amber);
+}
+.ws-chip-warn::before {
+  background: var(--amber);
+}
+.ws-chip-risk {
+  background: var(--crimson-bg);
+  border-color: var(--crimson-border);
+  color: var(--crimson);
+}
+.ws-chip-risk::before {
+  background: var(--crimson);
+}
 
-/* KPI Metrics & Bordered Containers */
+/* Native stMetric styling */
 [data-testid="stMetric"] {
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 0.75rem 0.95rem;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  padding: 0.85rem 1rem;
+  box-shadow: var(--shadow);
 }
 [data-testid="stMetricLabel"] p {
-  font-size: 0.70rem !important;
+  font-size: 0.68rem !important;
   font-weight: 600 !important;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--ink-subtle) !important;
+  letter-spacing: 0.08em;
+  color: var(--mute) !important;
 }
 [data-testid="stMetricValue"] {
-  font-family: 'IBM Plex Mono', monospace;
-  font-variant-numeric: tabular-nums;
-  font-size: 1.26rem !important;
+  font-size: 1.32rem !important;
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--ink);
+  text-align: left;
 }
-[data-testid="stMetricDelta"] {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 0.74rem !important;
-}
+
+/* Bordered containers */
 [data-testid="stVerticalBlockBorderWrapper"] {
   background: var(--surface);
-  border-color: var(--border) !important;
+  border-color: var(--line) !important;
   border-radius: 10px !important;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  box-shadow: var(--shadow);
 }
 
 /* RazorpayX Underline Tabs */
 .stTabs [data-baseweb="tab-list"] {
   gap: 1.25rem;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
   margin-bottom: 0.75rem;
 }
 .stTabs [data-baseweb="tab"] {
@@ -299,33 +398,14 @@ header[data-testid="stHeader"] {
   font-weight: 600;
 }
 .stTabs [data-baseweb="tab-highlight"] {
-  background-color: var(--accent) !important;
+  background-color: var(--blue) !important;
   height: 2px !important;
 }
 .stTabs [data-baseweb="tab-border"] {
   display: none !important;
 }
 
-/* Buttons, Inputs, Uploaders, Expanders */
-.stButton > button,
-.stDownloadButton > button,
-.stLinkButton > a {
-  border-radius: 6px !important;
-  font-size: 0.82rem !important;
-  font-weight: 600 !important;
-  min-height: 2.25rem;
-  border: 1px solid var(--border-strong);
-  transition: border-color 0.12s ease, background-color 0.12s ease;
-}
-.stButton > button[kind="primary"] {
-  background-color: #0F172A;
-  border-color: #0F172A;
-  color: #FFFFFF;
-}
-.stButton > button[kind="primary"]:hover {
-  background-color: var(--accent);
-  border-color: var(--accent);
-}
+/* Uploaders, Expanders, DataFrames */
 [data-testid="stFileUploaderDropzone"],
 [data-testid="stFileUploadDropzone"] {
   background: #F8FAFC !important;
@@ -335,21 +415,21 @@ header[data-testid="stHeader"] {
 }
 [data-testid="stFileUploaderDropzone"]:hover,
 [data-testid="stFileUploadDropzone"]:hover {
-  border-color: var(--accent) !important;
+  border-color: var(--blue) !important;
   background: var(--accent-soft) !important;
 }
 [data-testid="stExpander"] {
   background: var(--surface);
-  border: 1px solid var(--border) !important;
+  border: 1px solid var(--line) !important;
   border-radius: 8px !important;
 }
 [data-testid="stExpander"] summary p {
-  font-size: 0.83rem;
+  font-size: 0.82rem;
   font-weight: 600;
   color: var(--ink);
 }
 [data-testid="stDataFrame"] {
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -357,125 +437,206 @@ header[data-testid="stHeader"] {
 /* Chat & Verification Strip */
 [data-testid="stChatMessage"] {
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 10px;
   padding: 0.9rem 1.05rem;
   margin-bottom: 0.65rem;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  box-shadow: var(--shadow);
 }
 [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
   background: #F1F5F9;
   border-color: #E2E8F0;
 }
+[data-testid="stChatInput"] {
+  border-radius: 8px !important;
+  border: 1px solid var(--border-strong) !important;
+  background: var(--surface) !important;
+  box-shadow: var(--shadow);
+}
+[data-testid="stChatInput"]:focus-within {
+  border-color: var(--blue) !important;
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, .14) !important;
+}
 .verify-strip {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
-  margin: 0 0 0.6rem 0;
+  margin: 0 0 0.55rem 0;
 }
 .v-pill {
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 0.68rem;
+  font-size: 0.64rem;
   font-weight: 500;
-  padding: 0.16rem 0.5rem;
+  padding: 0.14rem 0.48rem;
   border-radius: 4px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   background: var(--surface-muted);
   color: var(--ink-muted);
 }
 .v-pill-det { background: var(--emerald-bg); border-color: var(--emerald-border); color: var(--emerald); }
-.v-pill-rag { background: var(--accent-soft); border-color: #BFDBFE; color: var(--accent); }
+.v-pill-rag { background: var(--accent-soft); border-color: #BFDBFE; color: var(--blue); }
 
-/* Notices */
-.notice-ok {
-  background: var(--emerald-bg);
-  border-left: 3px solid var(--emerald);
-  border-top: 1px solid var(--emerald-border);
-  border-right: 1px solid var(--emerald-border);
-  border-bottom: 1px solid var(--emerald-border);
-  border-radius: 6px;
-  padding: 0.7rem 0.95rem;
-  margin: 0.45rem 0;
-  color: #064E3B;
-  font-size: 0.87rem;
+/* Quick-Launch & Helper Blocks */
+.ql-title {
+  font-size: 0.90rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0 0 0.25rem 0;
 }
-.notice-risk {
-  background: var(--crimson-bg);
-  border-left: 3px solid var(--crimson);
-  border-top: 1px solid var(--crimson-border);
-  border-right: 1px solid var(--crimson-border);
-  border-bottom: 1px solid var(--crimson-border);
+.ql-desc {
+  font-size: 0.78rem;
+  color: var(--mute);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 2.2rem;
+  margin: 0 0 0.55rem 0;
+}
+.form-sec-head {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--blue);
+  padding: 0.55rem 0 0.25rem 0;
+  border-top: 1px solid #F1F5F9;
+  margin-top: 0.35rem;
+}
+.portal-strip {
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+  margin-top: 0.75rem;
+}
+.portal-strip-head {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--mute);
+  margin-bottom: 0.35rem;
+}
+.portal-strip [data-testid="stLinkButton"] a,
+.st-key-portal_strip [data-testid="stLinkButton"] a {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--blue) !important;
+  justify-content: flex-start !important;
+  padding-left: 0.25rem !important;
+  min-height: 2rem !important;
+}
+.portal-strip [data-testid="stLinkButton"] a:hover,
+.st-key-portal_strip [data-testid="stLinkButton"] a:hover {
+  background: var(--accent-soft) !important;
+  border-color: #DBEAFE !important;
+}
+.audit-hash-box {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  word-break: break-all;
+  background: #F8FAFC;
+  border: 1px solid var(--line);
   border-radius: 6px;
-  padding: 0.7rem 0.95rem;
-  margin: 0.45rem 0;
-  color: #7F1D1D;
-  font-size: 0.87rem;
+  padding: 0.65rem 0.8rem;
+  color: var(--ink);
+  margin-bottom: 0.75rem;
+}
+[data-testid="stColumn"]:has(.st-key-audit_sticky) > div,
+.st-key-audit_sticky {
+  position: sticky;
+  top: 3rem;
+}
+.ablation-rank {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--ink);
+  border-top: 2px solid var(--blue);
+  padding-top: 0.35rem;
+  margin-bottom: 0.15rem;
 }
 
 /* Institutional Financial Statements */
 .fin-stmt {
   background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   overflow: hidden;
   margin: 0.45rem 0 0.85rem 0;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--shadow);
+}
+.fin-stmt-skeleton {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  padding: 2.2rem 1.2rem;
+  text-align: center;
+  color: var(--mute);
+  font-size: 0.84rem;
+  background: #FCFDFE;
 }
 .fin-stmt-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0.7rem 1rem;
+  padding: 0.7rem 0.9rem;
   background: #F8FAFC;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 .fin-stmt-title {
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   font-weight: 700;
   color: var(--ink);
   letter-spacing: -0.01em;
 }
 .fin-badge {
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 0.68rem;
+  font-size: 0.64rem;
   font-weight: 600;
-  padding: 0.16rem 0.48rem;
+  padding: 0.12rem 0.45rem;
   border-radius: 4px;
+  letter-spacing: 0.06em;
 }
 .fin-badge-ok { background: var(--emerald-bg); color: var(--emerald); border: 1px solid var(--emerald-border); }
 .fin-badge-warn { background: var(--crimson-bg); color: var(--crimson); border: 1px solid var(--crimson-border); }
-.fin-badge-info { background: var(--accent-soft); color: var(--accent); border: 1px solid #BFDBFE; }
+.fin-badge-info { background: var(--accent-soft); color: var(--blue); border: 1px solid #BFDBFE; }
 .fin-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.82rem;
+  font-size: 0.83rem;
 }
-.fin-table th {
-  text-align: left;
-  font-size: 0.68rem;
-  font-weight: 600;
+.fin-stmt th, .fin-table th {
+  background: #F8FAFC;
+  font: 600 0.66rem 'Inter', sans-serif;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--ink-subtle);
-  padding: 0.5rem 1rem;
-  border-bottom: 1px solid var(--border);
-  background: #FCFDFE;
+  color: #64748B;
+  padding: 0.55rem 0.9rem;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
 }
-.fin-table th.num, .fin-table td.num {
+.fin-stmt th.num, .fin-table th.num, .fin-table td.num {
   text-align: right;
   font-family: 'IBM Plex Mono', monospace;
   font-variant-numeric: tabular-nums;
 }
-.fin-table td {
-  padding: 0.5rem 1rem;
-  border-bottom: 1px solid #F1F5F9;
+.fin-stmt td, .fin-table td {
+  padding: 0.5rem 0.9rem;
+  font-size: 0.83rem;
+  border-top: 1px solid #F1F5F9;
   color: var(--ink);
 }
-.fin-table tr.fin-total td {
-  border-top: 2px solid var(--ink);
-  border-bottom: none;
-  background: #F8FAFC;
+.fin-stmt tr:hover td, .fin-table tr:hover td {
+  background: #FBFDFF;
+}
+.fin-stmt tr.fin-total td, .fin-table tr.fin-total td {
+  border-top: 2px solid #0F172A;
   font-weight: 700;
+  background: #F8FAFC;
 }
 .fin-stmt-foot {
   display: flex;
@@ -483,31 +644,297 @@ header[data-testid="stHeader"] {
   align-items: center;
   flex-wrap: wrap;
   gap: 0.5rem;
-  padding: 0.55rem 1rem;
+  font: 500 0.68rem 'IBM Plex Mono', monospace;
+  color: #64748B;
   background: #F8FAFC;
-  border-top: 1px solid var(--border);
-  font-size: 0.74rem;
-  color: var(--ink-muted);
+  border-top: 1px solid var(--line);
+  padding: 0.45rem 0.9rem;
+  letter-spacing: 0.02em;
 }
 </style>
 """
+
+_PATCH_CSS = f"""
+<style>
+/* ---- Sidebar: group labels, icons, active rail ---- */
+section[data-testid="stSidebar"] div[role="radiogroup"] {{
+  gap: 2px;
+  overflow: visible;
+  padding-top: 0.35rem;
+}}
+{_RG} {{
+  position: relative;
+  width: 100%;
+  margin: 0;
+  padding: .5rem .75rem;
+  border-radius: 6px;
+  border: 0 !important;
+  border-left: 2px solid transparent !important;
+  color: #94A3B8;
+  transition: background .12s, color .12s;
+  cursor: pointer;
+}}
+{_RG}:hover {{
+  background: rgba(148, 163, 184, .08);
+  color: #E2E8F0;
+}}
+{_RG}:has(input:checked) {{
+  background: rgba(59, 130, 246, .16) !important;
+  border-left-color: #3B82F6 !important;
+  color: #F8FAFC !important;
+}}
+{_RG} [data-testid="stMarkdownContainer"] p {{
+  font-size: .85rem;
+  font-weight: 500;
+  color: inherit !important;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  line-height: 1.3;
+}}
+{_RG}:has(input:checked) [data-testid="stMarkdownContainer"] p {{
+  font-weight: 600 !important;
+  color: #FFFFFF !important;
+}}
+{_RG} [data-testid="stMarkdownContainer"] p::before {{
+  content: "";
+  width: 15px;
+  height: 15px;
+  margin-right: .65rem;
+  flex: none;
+  background: currentColor;
+  -webkit-mask: center/contain no-repeat;
+  mask: center/contain no-repeat;
+  opacity: .85;
+}}
+{_RG}:has(input:checked) [data-testid="stMarkdownContainer"] p::before {{
+  background: #60A5FA;
+  opacity: 1;
+}}
+{_RG}:nth-of-type(1), {_RG}:nth-of-type(4), {_RG}:nth-of-type(9) {{
+  margin-top: 1.75rem;
+}}
+{_RG}:nth-of-type(1)::before, {_RG}:nth-of-type(4)::before, {_RG}:nth-of-type(9)::before {{
+  position: absolute;
+  top: -1.28rem;
+  left: .75rem;
+  font: 600 .60rem 'IBM Plex Mono', monospace;
+  letter-spacing: .16em;
+  color: #64748B;
+  pointer-events: none;
+}}
+{_RG}:nth-of-type(1)::before {{ content: "CORE"; }}
+{_RG}:nth-of-type(4)::before {{ content: "TAX ENGINES"; }}
+{_RG}:nth-of-type(9)::before {{ content: "CONTROLS"; }}
+{ICON_CSS}
+
+/* ---- Static KPI cards + stopgap for remaining st.metric deltas ---- */
+[data-testid="stMetricDelta"] {{
+  background: transparent !important;
+  color: var(--mute) !important;
+  font: 500 .72rem 'IBM Plex Mono', monospace !important;
+  padding: 0 !important;
+}}
+[data-testid="stMetricDelta"] svg {{ display: none; }}
+.kpi {{
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: .85rem 1rem;
+  box-shadow: var(--shadow);
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+}}
+.kpi-l {{
+  font: 600 .68rem 'Inter', sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}}
+.kpi-v {{
+  font-size: clamp(1.02rem, 1.55vw, 1.30rem);
+  font-weight: 600;
+  color: var(--ink);
+  margin-top: .32rem;
+  line-height: 1.15;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}}
+.kpi-m {{
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  margin-top: .5rem;
+  font: 500 .68rem 'IBM Plex Mono', monospace;
+  color: var(--mute);
+  background: #F1F5F9;
+  border-radius: 4px;
+  padding: .14rem .48rem;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}}
+.kpi-m.ok {{ color: #047857; background: #ECFDF5; }}
+.kpi-m.warn {{ color: #B45309; background: #FFFBEB; }}
+.kpi-m.risk {{ color: #B91C1C; background: #FEF2F2; }}
+.kpi-m.ok::before, .kpi-m.warn::before, .kpi-m.risk::before {{
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}}
+
+/* ---- Double-border elimination ---- */
+[data-testid="stVerticalBlockBorderWrapper"] [data-testid="stVerticalBlockBorderWrapper"],
+[data-testid="stLayoutWrapper"]:has(> div.stVerticalBlock) [data-testid="stVerticalBlockBorderWrapper"] {{
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+}}
+
+/* ---- Inputs, buttons, focus ---- */
+[data-testid="stWidgetLabel"] p {{
+  font: 600 .76rem 'Inter', sans-serif;
+  color: #334155;
+  letter-spacing: .01em;
+}}
+[data-baseweb="input"], [data-baseweb="select"] > div, [data-baseweb="base-input"] {{
+  min-height: 2.5rem;
+}}
+[data-baseweb="input"], [data-baseweb="select"] > div, [data-baseweb="textarea"] {{
+  transition: box-shadow .12s, border-color .12s;
+}}
+[data-baseweb="input"]:focus-within,
+[data-baseweb="select"] > div:focus-within,
+[data-baseweb="textarea"]:focus-within {{
+  border-color: var(--blue) !important;
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, .14) !important;
+}}
+.stButton > button, .stDownloadButton > button, [data-testid="stLinkButton"] a {{
+  min-height: 2.5rem;
+  font: 600 .84rem 'Inter', sans-serif;
+  box-shadow: var(--shadow);
+  transition: transform .08s, box-shadow .12s, background-color .12s, border-color .12s;
+}}
+.stButton > button:active {{ transform: translateY(1px); }}
+.stButton > button:focus-visible {{
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, .25) !important;
+  outline: 0;
+}}
+.stButton > button[kind="primary"] {{
+  background: #1D4ED8;
+  border-color: #1E40AF;
+  color: #FFFFFF;
+}}
+.stButton > button[kind="primary"]:hover {{
+  background: #1E40AF;
+  border-color: #1E3A8A;
+}}
+.stButton > button[kind="secondary"] {{
+  background: #FFFFFF;
+  color: var(--ink);
+  border-color: var(--border-strong);
+}}
+.stButton > button[kind="secondary"]:hover {{
+  border-color: var(--blue);
+  color: var(--blue);
+  background: var(--accent-soft);
+}}
+hr {{
+  margin: .9rem 0 !important;
+  border-color: #EEF2F7 !important;
+}}
+
+/* ---- Banners & Paired Grid ---- */
+.notice-ok, .notice-risk {{
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  border-radius: 6px;
+  padding: .68rem .9rem;
+  font-size: .84rem;
+  box-shadow: var(--shadow);
+  margin: .35rem 0;
+}}
+.notice-ok {{ background: #F0FDF9; border-left-color: #047857; color: #064E3B; }}
+.notice-risk {{ background: #FEF7F7; border-left-color: #B91C1C; color: #7F1D1D; }}
+.notice-pair {{
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .75rem;
+  margin: .4rem 0 .65rem 0;
+}}
+.notice-pair .notice-ok, .notice-pair .notice-risk {{
+  margin: 0;
+}}
+@media (max-width: 768px) {{
+  .notice-pair {{ grid-template-columns: 1fr; }}
+}}
+
+/* ---- Scrollbars ---- */
+*::-webkit-scrollbar {{ width: 8px; height: 8px; }}
+*::-webkit-scrollbar-thumb {{ background: #CBD5E1; border-radius: 8px; }}
+*::-webkit-scrollbar-track {{ background: transparent; }}
+section[data-testid="stSidebar"] *::-webkit-scrollbar-thumb {{ background: #24324B; }}
+</style>
+"""
+
+THEME_CSS = _BASE_CSS + _PATCH_CSS
 
 
 def rupees(amount: float) -> str:
     return f"₹{amount:,.2f}"
 
 
-def topbar_html(eyebrow: str, title: str, subtitle: str, chips: list[tuple[str, bool]]) -> str:
-    chip_markup = "".join(
-        f'<span class="ws-chip {"ws-chip-ok" if ok else ""}">{html_lib.escape(label)}</span>'
-        for label, ok in chips
-    )
+def kpi_html(label: str, value: str, meta: str | None = None, tone: str = "") -> str:
+    esc_label = html_lib.escape(str(label))
+    esc_value = html_lib.escape(str(value))
+    if meta:
+        tone_cls = f" {html_lib.escape(tone)}" if tone in {"ok", "warn", "risk"} else ""
+        meta_div = f'<div class="kpi-m{tone_cls}">{html_lib.escape(str(meta))}</div>'
+    else:
+        meta_div = ""
+    return f'<div class="kpi"><div class="kpi-l">{esc_label}</div><div class="kpi-v">{esc_value}</div>{meta_div}</div>'
+
+
+def topbar_html(
+    eyebrow: str,
+    title: str,
+    subtitle: str,
+    chips: list[tuple[str, bool | str]],
+) -> str:
+    parts = [p.strip() for p in eyebrow.split("/") if p.strip()]
+    if len(parts) >= 2:
+        prefix = " / ".join(html_lib.escape(p) for p in parts[:-1])
+        leaf = html_lib.escape(parts[-1])
+        crumb_html = f'{prefix} / <span class="ws-crumb-leaf">{leaf}</span>'
+    else:
+        crumb_html = f'<span class="ws-crumb-leaf">{html_lib.escape(eyebrow)}</span>'
+
+    chip_items = []
+    for label, state in chips:
+        if state is True or state == "ok":
+            cls = "ws-chip ws-chip-ok"
+        elif state == "warn":
+            cls = "ws-chip ws-chip-warn"
+        elif state == "risk":
+            cls = "ws-chip ws-chip-risk"
+        else:
+            cls = "ws-chip"
+        chip_items.append(f'<span class="{cls}">{html_lib.escape(str(label))}</span>')
+
     return (
         f'<div class="ws-topbar">'
-        f'<div><div class="ws-crumb">{html_lib.escape(eyebrow)}</div>'
+        f'<div><div class="ws-crumb">{crumb_html}</div>'
         f'<h1 class="ws-title">{html_lib.escape(title)}</h1>'
         f'<p class="ws-sub">{html_lib.escape(subtitle)}</p></div>'
-        f'<div class="ws-meta">{chip_markup}</div></div>'
+        f'<div class="ws-meta">{"".join(chip_items)}</div></div>'
     )
 
 
@@ -518,6 +945,16 @@ def verify_strip_html(engine_name: str, rag_count: int, latency_ms: float, audit
         f'<span class="v-pill v-pill-det">ENGINE: {html_lib.escape(engine_name)}</span>'
         f'<span class="v-pill v-pill-rag">HYBRID RAG: {rag_count} STATUTES ({latency_ms} ms)</span>'
         f'<span class="v-pill">{html_lib.escape(audit_txt)}</span>'
+        f'</div>'
+    )
+
+
+def skeleton_statement_html(message: str = "Statement & deterministic tax schedules appear here after generation.") -> str:
+    return (
+        f'<div class="fin-stmt">'
+        f'<div class="fin-stmt-head"><span class="fin-stmt-title">CA ADVISORY LEDGER · PREVIEW</span>'
+        f'<span class="fin-badge fin-badge-info">AWAITING INPUT</span></div>'
+        f'<div class="fin-stmt-skeleton">{html_lib.escape(message)}</div>'
         f'</div>'
     )
 
@@ -674,6 +1111,10 @@ def build_ca_memorandum_html(profile: str, gross: float, dataset_version: str, r
 
 # ==================== ALTAIR 6.2.2 CHARTS ====================
 
+INR_L_AXIS = "datum.value == 0 ? '₹0' : '₹' + format(datum.value/100000, '.1f') + 'L'"
+LAKH_X_AXIS = "'₹' + format(datum.value, '.0f') + 'L'"
+
+
 def build_tax_curve_chart(
     user_gross: float = 1250000.0,
     deductions: float = 0.0,
@@ -690,30 +1131,54 @@ def build_tax_curve_chart(
 
     wide = pd.DataFrame(rows)
     long_df = wide.melt("gross_lakh", var_name="Regime", value_name="Tax")
+    max_tax = float(long_df["Tax"].max()) if not long_df.empty else 500_000.0
+    last_x = float(long_df["gross_lakh"].max())
+    end_labels_df = long_df[long_df["gross_lakh"] == last_x].copy()
 
     nearest = alt.selection_point(nearest=True, on="pointerover", fields=["gross_lakh"], empty=False)
     when_near = alt.when(nearest)
     color_scale = alt.Scale(domain=["New Regime", "Old Regime"], range=["#1D4ED8", "#0F172A"])
 
-    relief_band = alt.Chart(pd.DataFrame({"x1": [12.0], "x2": [13.5]})).mark_rect(
-        opacity=0.10, color="#047857"
-    ).encode(x="x1:Q", x2="x2:Q")
+    relief_band = (
+        alt.Chart(pd.DataFrame({"x1": [12.0], "x2": [13.5]}))
+        .mark_rect(opacity=0.07, color="#047857")
+        .encode(x=alt.X("x1:Q", scale=alt.Scale(domain=[4.0, 34.0])), x2="x2:Q")
+    )
+    band_label = (
+        alt.Chart(pd.DataFrame({"x": [12.15], "y": [max_tax * 0.96], "lbl": ["87A REBATE ZONE"]}))
+        .mark_text(align="left", baseline="top", font="IBM Plex Mono", fontSize=9.5, fontWeight=600, color="#047857")
+        .encode(x="x:Q", y="y:Q", text="lbl:N")
+    )
 
     base = alt.Chart(long_df).encode(
-        x=alt.X("gross_lakh:Q", title="Annual Gross Income (₹ Lakhs)", axis=alt.Axis(grid=False, format=".1f")),
-        y=alt.Y("Tax:Q", title="Net Tax Payable (₹)", axis=alt.Axis(format=",.0f", gridColor="#F1F5F9")),
-        color=alt.Color("Regime:N", scale=color_scale, legend=alt.Legend(orient="top", title=None)),
+        x=alt.X(
+            "gross_lakh:Q",
+            scale=alt.Scale(domain=[4.0, 34.0]),
+            axis=alt.Axis(labelExpr=LAKH_X_AXIS, title=None, grid=False),
+        ),
+        y=alt.Y("Tax:Q", axis=alt.Axis(labelExpr=INR_L_AXIS, title=None)),
+        color=alt.Color("Regime:N", scale=color_scale, legend=None),
     )
-    lines = base.mark_line(strokeWidth=2.4, interpolate="monotone")
+    lines = base.mark_line(strokeWidth=2.25, interpolate="monotone")
     hover_pts = base.mark_point(size=55, filled=True).encode(
         opacity=when_near.then(alt.value(1)).otherwise(alt.value(0))
     )
-    crosshair = (
-        alt.Chart(wide)
-        .mark_rule(color="#94A3B8", strokeWidth=1)
+    end_labels = (
+        alt.Chart(end_labels_df)
+        .mark_text(align="left", dx=6, font="Inter", fontSize=11, fontWeight=600)
         .encode(
             x="gross_lakh:Q",
-            opacity=when_near.then(alt.value(0.8)).otherwise(alt.value(0)),
+            y="Tax:Q",
+            text="Regime:N",
+            color=alt.Color("Regime:N", scale=color_scale, legend=None),
+        )
+    )
+    crosshair = (
+        alt.Chart(wide)
+        .mark_rule(color="#CBD5E1", strokeWidth=1)
+        .encode(
+            x="gross_lakh:Q",
+            opacity=when_near.then(alt.value(0.9)).otherwise(alt.value(0)),
             tooltip=[
                 alt.Tooltip("gross_lakh:Q", title="Gross (₹L)", format=".2f"),
                 alt.Tooltip("New Regime:Q", title="New Tax (₹)", format=",.0f"),
@@ -723,22 +1188,26 @@ def build_tax_curve_chart(
         .add_params(nearest)
     )
 
-    layers = [relief_band, lines, hover_pts, crosshair]
+    layers: list[Any] = [relief_band, band_label, lines, end_labels, hover_pts, crosshair]
     if 400_000 <= user_gross <= 3_000_000:
-        user_pin = alt.Chart(pd.DataFrame({"x": [user_gross / 100_000]})).mark_rule(
-            color="#B91C1C", strokeDash=[4, 3], strokeWidth=1.5
-        ).encode(x="x:Q")
-        layers.append(user_pin)
+        pin_lakh = user_gross / 100_000
+        pin_df = pd.DataFrame({"x": [pin_lakh], "y": [max_tax * 0.88], "lbl": [f"₹{pin_lakh:g}L"]})
+        user_pin = (
+            alt.Chart(pin_df)
+            .mark_rule(color="#B91C1C", strokeDash=[4, 3], strokeWidth=1.5)
+            .encode(x="x:Q")
+        )
+        pin_txt = (
+            alt.Chart(pin_df)
+            .mark_text(dy=-6, dx=4, align="left", font="IBM Plex Mono", fontSize=10, fontWeight=600, color="#B91C1C")
+            .encode(x="x:Q", y="y:Q", text="lbl:N")
+        )
+        layers.extend([user_pin, pin_txt])
 
-    return (
-        alt.layer(*layers)
-        .properties(height=height)
-        .configure_view(stroke=None)
-        .configure_axis(labelFont="IBM Plex Mono", labelFontSize=11, titleFont="Inter", titleFontSize=11, titleColor="#475569")
-    )
+    return alt.layer(*layers).properties(height=height)
 
 
-def build_corpus_chart(reg: dict[str, list[dict[str, Any]]], height: int = 215) -> alt.Chart:
+def build_corpus_chart(reg: dict[str, list[dict[str, Any]]], height: int = 215) -> alt.LayerChart:
     buckets = {
         "Income Tax & Budget 2026": 0,
         "GST / CBIC / Rules": 0,
@@ -759,19 +1228,23 @@ def build_corpus_chart(reg: dict[str, list[dict[str, Any]]], height: int = 215) 
     buckets["Official Public PDFs/Acts"] = sum(f["Chunks Indexed"] for f in reg["files"])
 
     df = pd.DataFrame([{"Domain": k, "Chunks": v} for k, v in buckets.items() if v > 0])
-    return (
-        alt.Chart(df)
-        .mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4, height=20)
-        .encode(
-            y=alt.Y("Domain:N", sort="-x", title=None, axis=alt.Axis(labelLimit=180)),
-            x=alt.X("Chunks:Q", title="Indexed Vector Chunks", axis=alt.Axis(gridColor="#F1F5F9")),
-            color=alt.Color("Domain:N", scale=alt.Scale(range=["#0F172A", "#1D4ED8", "#047857", "#D97706", "#64748B"]), legend=None),
-            tooltip=[alt.Tooltip("Domain:N"), alt.Tooltip("Chunks:Q", format=",d")],
-        )
-        .properties(height=height)
-        .configure_view(stroke=None)
-        .configure_axis(labelFont="Inter", labelFontSize=11, titleFontSize=11, titleColor="#475569")
+    max_chunks = max(1, int(df["Chunks"].max())) if not df.empty else 10
+    base = alt.Chart(df).encode(
+        y=alt.Y("Domain:N", sort="-x", title=None, axis=alt.Axis(labelLimit=180, domain=False, ticks=False)),
+        x=alt.X("Chunks:Q", axis=None, scale=alt.Scale(domain=[0, max_chunks * 1.25])),
     )
+    bars = base.mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4, height=20).encode(
+        color=alt.Color(
+            "Domain:N",
+            scale=alt.Scale(range=["#0F172A", "#1D4ED8", "#047857", "#D97706", "#64748B"]),
+            legend=None,
+        ),
+        tooltip=[alt.Tooltip("Domain:N"), alt.Tooltip("Chunks:Q", format=",d")],
+    )
+    labels = base.mark_text(align="left", dx=6, font="IBM Plex Mono", fontSize=11, color="#0F172A").encode(
+        text=alt.Text("Chunks:Q", format=",d")
+    )
+    return alt.layer(bars, labels).properties(height=height)
 
 
 def build_rule88a_chart(r88: dict, height: int = 175) -> alt.Chart:
@@ -792,46 +1265,49 @@ def build_rule88a_chart(r88: dict, height: int = 175) -> alt.Chart:
     if df.empty:
         df = pd.DataFrame([{"Head": "IGST Output", "Source": "Cash Ledger", "Amount": 0.0}])
     source_order = ["IGST ITC", "CGST ITC", "SGST ITC", "Cash Ledger"]
-    palette = alt.Scale(domain=source_order, range=["#1D4ED8", "#047857", "#0F766E", "#B91C1C"])
+    palette = alt.Scale(domain=source_order, range=["#1D4ED8", "#047857", "#0F766E", "#475569"])
     return (
         alt.Chart(df)
-        .mark_bar(height=26)
+        .mark_bar(height=24)
         .encode(
             y=alt.Y("Head:N", sort=["IGST Output", "CGST Output", "SGST Output"], title=None),
-            x=alt.X("Amount:Q", stack="zero", title="Liability Discharge (₹)", axis=alt.Axis(format=",.0f", gridColor="#F1F5F9")),
-            color=alt.Color("Source:N", scale=palette, sort=source_order, legend=alt.Legend(orient="top", title=None)),
+            x=alt.X("Amount:Q", stack="zero", axis=alt.Axis(labelExpr=INR_L_AXIS, title=None)),
+            color=alt.Color(
+                "Source:N",
+                scale=palette,
+                sort=source_order,
+                legend=alt.Legend(orient="top", direction="horizontal", title=None),
+            ),
             order=alt.Order("Source:N"),
             tooltip=[alt.Tooltip("Head:N"), alt.Tooltip("Source:N"), alt.Tooltip("Amount:Q", format=",.2f")],
         )
         .properties(height=height)
-        .configure_view(stroke=None)
-        .configure_axis(labelFont="IBM Plex Mono", labelFontSize=11, titleFont="Inter", titleFontSize=11)
     )
 
 
-def build_recon_exposure_chart(eligible_itc: float, blocked_amt: float, missing_amt: float, height: int = 120) -> alt.Chart:
+def build_recon_exposure_chart(eligible_itc: float, blocked_amt: float, missing_amt: float, height: int = 120) -> alt.LayerChart:
     df = pd.DataFrame([
-        {"Bucket": "Claimable ITC", "Amount": eligible_itc},
-        {"Bucket": "Blocked u/s 17(5)", "Amount": blocked_amt},
-        {"Bucket": "Missing / Mismatch", "Amount": missing_amt},
+        {"Bucket": "Claimable ITC", "Amount": eligible_itc, "Label": rupees(eligible_itc)},
+        {"Bucket": "Blocked u/s 17(5)", "Amount": blocked_amt, "Label": rupees(blocked_amt)},
+        {"Bucket": "Missing / Mismatch", "Amount": missing_amt, "Label": rupees(missing_amt)},
     ])
+    max_amt = max(1.0, float(df["Amount"].max()))
     palette = alt.Scale(
         domain=["Claimable ITC", "Blocked u/s 17(5)", "Missing / Mismatch"],
         range=["#047857", "#B91C1C", "#D97706"],
     )
-    return (
-        alt.Chart(df)
-        .mark_bar(height=20, cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
-        .encode(
-            y=alt.Y("Bucket:N", sort=None, title=None),
-            x=alt.X("Amount:Q", title="GST Exposure (₹)", axis=alt.Axis(format=",.0f", gridColor="#F1F5F9")),
-            color=alt.Color("Bucket:N", scale=palette, legend=None),
-            tooltip=[alt.Tooltip("Bucket:N"), alt.Tooltip("Amount:Q", format=",.2f")],
-        )
-        .properties(height=height)
-        .configure_view(stroke=None)
-        .configure_axis(labelFont="Inter", labelFontSize=11, titleFontSize=11)
+    base = alt.Chart(df).encode(
+        y=alt.Y("Bucket:N", sort="-x", title=None, axis=alt.Axis(domain=False, ticks=False)),
+        x=alt.X("Amount:Q", axis=None, scale=alt.Scale(domain=[0, max_amt * 1.32])),
     )
+    bars = base.mark_bar(height=20, cornerRadiusTopRight=4, cornerRadiusBottomRight=4).encode(
+        color=alt.Color("Bucket:N", scale=palette, legend=None),
+        tooltip=[alt.Tooltip("Bucket:N"), alt.Tooltip("Amount:Q", format=",.2f")],
+    )
+    labels = base.mark_text(align="left", dx=6, font="IBM Plex Mono", fontSize=11, color="#0F172A").encode(
+        text="Label:N"
+    )
+    return alt.layer(bars, labels).properties(height=height)
 
 
 def build_emi_schedule_chart(principal: float, annual_rate: float, tenure_months: int, monthly_emi: float, height: int = 230) -> alt.Chart:
@@ -857,12 +1333,14 @@ def build_emi_schedule_chart(principal: float, annual_rate: float, tenure_months
         alt.Chart(df)
         .mark_bar()
         .encode(
-            x=alt.X("Year:N", sort=alt.EncodingSortField("YearNum"), title="Loan Year"),
-            y=alt.Y("Amount:Q", stack="zero", title="Annual Outflow (₹)", axis=alt.Axis(format=",.0f", gridColor="#F1F5F9")),
-            color=alt.Color("Component:N", scale=alt.Scale(domain=["Principal Repaid", "Interest Paid"], range=["#0F172A", "#1D4ED8"]), legend=alt.Legend(orient="top", title=None)),
+            x=alt.X("Year:N", sort=alt.EncodingSortField("YearNum"), axis=alt.Axis(title=None)),
+            y=alt.Y("Amount:Q", stack="zero", axis=alt.Axis(labelExpr=INR_L_AXIS, title=None)),
+            color=alt.Color(
+                "Component:N",
+                scale=alt.Scale(domain=["Principal Repaid", "Interest Paid"], range=["#1D4ED8", "#CBD5E1"]),
+                legend=alt.Legend(orient="top", direction="horizontal", title=None),
+            ),
             tooltip=[alt.Tooltip("Year:N"), alt.Tooltip("Component:N"), alt.Tooltip("Amount:Q", format=",.2f")],
         )
         .properties(height=height)
-        .configure_view(stroke=None)
-        .configure_axis(labelFont="IBM Plex Mono", labelFontSize=10, titleFont="Inter", titleFontSize=11)
     )
