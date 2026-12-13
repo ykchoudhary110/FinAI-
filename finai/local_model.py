@@ -74,15 +74,18 @@ def reset_runtime_cache() -> None:
 
 def is_deployment_site() -> bool:
     """Return True ONLY in online cloud deployment mode; local/desktop runs stay Ollama-only."""
-    mode = os.environ.get("FINAI_DEPLOY_MODE", "").strip().lower()
+    mode = (os.environ.get("FINAI_DEPLOY_MODE", "").strip() or _read_secret("FINAI_DEPLOY_MODE")).lower()
     if mode in {"local", "offline", "ollama", "desktop"}:
         return False
     if mode in {"cloud", "web", "hf", "huggingface", "streamlit", "gemini", "online"}:
         return True
-    return any(
+    if any(
         bool(os.environ.get(var, "").strip())
         for var in ("SPACE_ID", "SPACE_HOST", "HF_SPACE", "STREAMLIT_SHARING_MODE", "IS_STREAMLIT_CLOUD")
-    )
+    ):
+        return True
+    # Streamlit Community Cloud mounts GitHub repos under /mount/src/<repo>
+    return os.name != "nt" and os.path.isdir("/mount/src")
 
 
 def _read_secret(name: str) -> str:
