@@ -11,8 +11,13 @@ dist/
 *.egg-info/
 *.egg
 
-# Environments
+# Environments & Secrets
 .env
+.env.*
+*.pem
+*.key
+*.token
+.streamlit/secrets.toml
 .venv
 env/
 venv/
