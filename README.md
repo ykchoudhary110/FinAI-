@@ -12,14 +12,45 @@ pinned: false
 
 > **Authors**: Yash Kumar Choudhary¹, Vaibhav Saini¹, Utkarsh Kumar¹, Dr. Shelja Sharma²
 
-An offline-first, neuro-symbolic Indian finance, income tax, and GST assistant combining **Hybrid Offline RAG** (`SQLite FTS5` + sublinear TF-IDF cosine + financial synonym expansion), **deterministic Python statutory rule engines** (`decimal.Decimal` precision), **SHA-256 tamper-evident audit chaining**, and **local Ollama LLM (`qwen2.5:3b`)** grounding.
+An offline-first, neuro-symbolic Indian finance, income tax, and GST assistant combining **Hybrid Offline RAG** (`SQLite FTS5` + `BAAI/bge-small-en-v1.5` vector search + financial synonym expansion), **deterministic Python statutory rule engines** (`decimal.Decimal` precision), **SHA-256 tamper-evident audit chaining**, and **local Ollama LLM (`qwen2.5:1.5b`)** grounding.
+
+---
+
+## ⚡ 1-Click Windows App Installer (`FinAI-Enterprise-Setup.exe`)
+
+Run FinAI Enterprise on **any Windows 10 / 11 (64-bit) PC** — no manual Python, Git, or terminal setup required.
+
+### Download & Install (3 Steps)
+1. **Download the installer:**  
+   👉 [**Download `FinAI-Enterprise-Setup.exe` (~8 MB)**](https://github.com/ykchoudhary110/FinAI-/raw/main/FinAI-Enterprise-Setup.exe)  
+   *(Or open `FinAI-Enterprise-Setup.exe` in this repo and click **Download raw file**.)*
+2. **Run `FinAI-Enterprise-Setup.exe`:**
+   - Double-click the downloaded `.exe` file.  
+   - *(If Windows SmartScreen shows **"Windows protected your PC"** because the EXE is unsigned for academic distribution, click **More info -> Run anyway**.)*
+   - No Administrator rights are required; it installs cleanly into `%LOCALAPPDATA%\FinAI-Enterprise`.
+3. **Click `Install FinAI Enterprise`:**
+   - Automatically provisions isolated **Python 3.12** (`uv`) and installs all required dependencies.
+   - Extracts all **68 statutory Indian Tax & GST RAG documents** and pre-builds the local `BAAI/bge-small-en-v1.5` vector index *(takes ~2–4 minutes on first install)*.
+   - Installs **Ollama for Windows** and pulls the **`qwen2.5:1.5b`** local AI model *(uncheck if you prefer Deterministic + Vector RAG only or offline installation)*.
+   - Creates **Desktop** & **Start Menu** shortcuts (**FinAI Enterprise**) and registers a clean Windows uninstaller under **Settings -> Apps -> Installed apps**.
+
+### Launching & Uninstalling
+- **Every launch after setup:** Double-click **FinAI Enterprise** on your Desktop (opens in a dedicated native app window — no black terminal window).
+- **Silent / automated install flags (optional):** `FinAI-Enterprise-Setup.exe --silent [--no-ollama] [--dir="C:\Path"]`
+- **Uninstall cleanly anytime:** Uninstall **FinAI Enterprise** from Windows **Installed Apps**, or run `"%LOCALAPPDATA%\FinAI-Enterprise\FinAI-Enterprise.exe" --uninstall`.
+- **Rebuild the installer from source (for developers):**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\installer\build_installer.ps1
+  ```
+
+---
 
 ## Key Features
 
 ### 🤖 Unified FinAI Chatbot (`finai/chatbot.py`)
 - Automatically retrieves top relevant statutory clauses via **Hybrid Offline RAG** (`finai/rag.py`).
 - Routes all numbers strictly to deterministic Python rule engines (never lets an LLM do tax math).
-- Grounds local **Ollama (`qwen2.5:3b`)** explanations on retrieved clauses + verified math (or runs cleanly in deterministic + RAG mode if Ollama is off).
+- Grounds local **Ollama (`qwen2.5:1.5b`)** explanations on retrieved clauses + verified math (or runs cleanly in deterministic + RAG mode if Ollama is off).
 - Shows expandable **"Why This Answer?"** proof with retrieved chunks, retrieval latency, guardrail checks, and SHA-256 audit hash.
 
 ### 📚 Offline Hybrid RAG (`finai/rag.py`, `rag_docs/`) — 68 Documents Indexed
@@ -36,9 +67,9 @@ An offline-first, neuro-symbolic Indian finance, income tax, and GST assistant c
 - **GSTR-2B Reconciliation:** Built-in `demo_data/` loader, Sec 17(5) blocking check, CSV & **Tally XML** export.
 - **Audit History:** SHA-256 hash-chained ledger (`finai.db`) with 1-click **Verify Chain Integrity** check and JSON export.
 
-## Run Locally
+## Run From Source (Developers)
 
-Double-click **`FinAI Pro (RAG + Chatbot).lnk`** on your Desktop (or `start_finai.bat` / `launch_ca_pro.vbs`), or run:
+For local development from the cloned repo:
 
 ```powershell
 .venv\Scripts\python.exe -m streamlit run app.py

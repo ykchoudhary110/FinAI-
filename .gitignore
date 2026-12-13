@@ -69,3 +69,7 @@ pip-install.log
 
 # Private project management (for AI agent continuation)
 PROJECT_STATUS.md
+
+# Intermediate installer build artifacts (Setup EXE at root is kept)
+installer/FinAI_Payload.zip
+installer/FinAI-Enterprise.exe
