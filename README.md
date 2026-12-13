@@ -1,3 +1,13 @@
+---
+title: FinAI Enterprise
+emoji: ⚖️
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # FinAI — Offline Neuro-Symbolic RAG & Indian Tax/GST Assistant
 
 > **Authors**: Yash Kumar Choudhary¹, Vaibhav Saini¹, Utkarsh Kumar¹, Dr. Shelja Sharma²
@@ -34,3 +44,9 @@ Double-click **`FinAI Pro (RAG + Chatbot).lnk`** on your Desktop (or `start_fina
 .venv\Scripts\python.exe -m streamlit run app.py
 python -m pytest tests -v
 ```
+
+## Online Web Deployment (Hugging Face Spaces + Free Gemini API)
+
+FinAI automatically routes inference based on environment:
+- **Local / Desktop App:** Always uses local **Ollama** (`qwen2.5:1.5b`) and keeps all tax data 100% on-device.
+- **Online Deployment Site (`FINAI_DEPLOY_MODE=cloud` / `SPACE_ID`):** Uses the **Google AI Studio Gemini Free Tier** when `GEMINI_API_KEY` is configured as a Space Secret (`Settings -> Variables and secrets -> New secret -> GEMINI_API_KEY`). If no key is set or rate limits occur, all statutory engines and Hybrid Vector RAG remain active deterministically.

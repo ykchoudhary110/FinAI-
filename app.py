@@ -13,7 +13,7 @@ from finai.catalog import CATALOG, DATASET_VERSION, by_code
 from finai.chatbot import answer_query
 from finai.gst_engine import resolve_rate
 from finai.legal_sources import refresh as refresh_legal_sources
-from finai.local_model import status as model_status
+from finai.local_model import backend_info, is_deployment_site
 from finai.ocr import ocr_available, scan_invoice_image, scan_invoice_pdf
 from finai.parser import parse_transaction
 from finai.rag import (
@@ -95,11 +95,22 @@ def page_header(
     subtitle: str,
     chips: list[tuple[str, bool | str]] | None = None,
 ) -> None:
-    default_chips = chips if chips is not None else [
-        ("AY 2026-27", False),
-        (f"Catalog v{DATASET_VERSION}", False),
-        ("On-Device Engine", True),
-    ]
+    if chips is None:
+        if is_deployment_site():
+            backend = backend_info()
+            runtime_chip = (
+                f"Gemini: {backend['model']}" if backend["online"] and backend["model"] else "Cloud · Deterministic",
+                backend["online"],
+            )
+        else:
+            runtime_chip = ("On-Device Engine", True)
+        default_chips = [
+            ("AY 2026-27", False),
+            (f"Catalog v{DATASET_VERSION}", False),
+            runtime_chip,
+        ]
+    else:
+        default_chips = chips
     st.html(topbar_html(eyebrow, title, subtitle, default_chips))
 
 
@@ -173,15 +184,15 @@ def sidebar(current_title: str, pages: dict[str, st.Page]) -> None:
             '<div class="brand-sub">Compliance Intelligence</div>'
             '<div class="brand-mark">FinAI Enterprise</div>'
         )
-        st.caption(f"Dataset v{DATASET_VERSION} · Local Execution")
+        backend = backend_info()
+        rstats = rag_stats()
+        exec_label = "Cloud Deployment · Gemini Free Tier" if backend["deploy_mode"] == "cloud" else "Local Execution"
+        st.caption(f"Dataset v{DATASET_VERSION} · {exec_label}")
         st.divider()
 
-        online, msg = model_status()
-        rstats = rag_stats()
-        dot_cls = "dot-green" if online else "dot-blue"
-        llm_txt = msg.split("(")[-1].rstrip(")") if online else "Deterministic + RAG"
+        dot_cls = "dot-green" if backend["online"] else "dot-blue"
         st.html(
-            f'<div class="sb-pill"><span class="{dot_cls}"></span><span>{html_lib.escape("Local LLM: " + llm_txt if online else llm_txt)}</span></div>'
+            f'<div class="sb-pill"><span class="{dot_cls}"></span><span>{html_lib.escape(backend["sidebar_label"])}</span></div>'
             f'<div class="sb-pill"><span class="dot-blue"></span><span>{rstats["total_chunks"]} Chunks · {rstats["vector_count"]} Vectors</span></div>'
         )
         st.divider()
@@ -357,10 +368,11 @@ def _render_notice_pair(savings: list[str], risks: list[str]) -> None:
 def overview_workspace() -> None:
     rstats = rag_stats()
     chain = verify_chain()
-    online, model_msg = model_status()
+    backend = backend_info()
+    online = bool(backend["online"])
     reg = list_documents()
 
-    model_short = model_msg.split("(")[-1].rstrip(")") if online else "Deterministic"
+    model_short = backend["short_label"]
     page_header(
         "CORE / OVERVIEW",
         "FinAI Enterprise Console",
@@ -377,7 +389,7 @@ def overview_workspace() -> None:
     k1.html(kpi_html("Statutory Corpus", f"{rstats['curated_statutes']} + {rstats['public_files']}", "Curated + Public Docs"))
     k2.html(kpi_html("Dense Vector Index", f"{rstats['vector_count']:,}", rstats["vector_model"]))
     k3.html(kpi_html("Audit Ledger", f"{chain['total_records']} Blocks", "SHA-256 Verified" if chain["valid"] else "Tamper Alert", "ok" if chain["valid"] else "risk"))
-    k4.html(kpi_html("Inference Mode", "Ollama Active" if online else "Deterministic", model_short, "ok" if online else ""))
+    k4.html(kpi_html("Inference Mode", backend["display_name"], model_short, "ok" if online else ""))
 
     st.markdown("<div style='height:0.55rem'></div>", unsafe_allow_html=True)
     col_left, col_right = st.columns([1.42, 1.0], gap="large")
@@ -430,7 +442,9 @@ def overview_workspace() -> None:
 
 
 def chatbot_workspace() -> None:
-    online, msg = model_status()
+    backend = backend_info()
+    online = bool(backend["online"])
+    msg = str(backend["status_text"])
     rstats = rag_stats()
     page_header(
         "CORE / ADVISORY CHAT",
@@ -438,7 +452,7 @@ def chatbot_workspace() -> None:
         "Natural language Direct Tax & GST desk. Statutory authorities are retrieved via Hybrid RAG and all Rupee computations run in Decimal rule engines.",
         chips=[
             (f"Vectors: {rstats['vector_count']}", False),
-            (msg.split("(")[-1].rstrip(")") if online else "Deterministic Mode", online),
+            (backend["short_label"] if online else "Deterministic Mode", online),
         ],
     )
 
@@ -447,9 +461,14 @@ def chatbot_workspace() -> None:
 
     top_l, top_m, top_r = st.columns([2.8, 0.9, 0.7], vertical_alignment="center")
     with top_l:
-        st.caption(f"Inference Mode: **{'Active — ' + msg if online else 'Deterministic + Vector RAG Mode'}**")
+        if online:
+            st.caption(f"Inference Mode: **Active — {msg}**")
+        elif backend["deploy_mode"] == "cloud":
+            st.caption(f"Inference Mode: **Deterministic + Vector RAG** ({msg})")
+        else:
+            st.caption("Inference Mode: **Deterministic + Vector RAG Mode**")
     with top_m:
-        use_llm = st.toggle("Ollama Synthesis", value=online, disabled=not online)
+        use_llm = st.toggle(backend["toggle_label"], value=online, disabled=not online)
     with top_r:
         if st.session_state.finai_chat and st.button("Clear History", key="clear_chat", width="stretch"):
             st.session_state.finai_chat = []

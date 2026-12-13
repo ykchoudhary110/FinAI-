@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from finai.gst_engine import resolve_rate
-from finai.local_model import generate as ollama_generate, status as ollama_status
+from finai.local_model import backend_info, generate as ollama_generate
 from finai.parser import parse_transaction
 from finai.rag import search_hybrid
 from finai.rules import (
@@ -323,8 +323,8 @@ def answer_query(query: str, use_ollama: bool = True, auto_save: bool = True) ->
 
     llm_used = False
     final_answer = det_markdown
-    online, _ = ollama_status()
-    if use_ollama and online and computation["intent"] != "gst_needs_classification":
+    backend = backend_info()
+    if use_ollama and backend["online"] and computation["intent"] != "gst_needs_classification":
         rag_ctx = "\n\n".join(
             f"[{h['doc_id']}] {h['title']} ({h['act_title']}): {h['content'][:600]}"
             for h in rag_hits[:3]
@@ -341,7 +341,10 @@ def answer_query(query: str, use_ollama: bool = True, auto_save: bool = True) ->
             llm_used = True
             if computation.get("engine"):
                 det_core = det_markdown.split("#### Retrieved Statutory Authorities")[0].strip()
-                final_answer = f"{det_core}\n\n---\n\n#### Statutory Commentary (Local Model Grounded on RAG)\n\n{llm_reply}"
+                final_answer = (
+                    f"{det_core}\n\n---\n\n"
+                    f"#### Statutory Commentary ({backend['source_label']})\n\n{llm_reply}"
+                )
             else:
                 final_answer = llm_reply
 
@@ -352,4 +355,6 @@ def answer_query(query: str, use_ollama: bool = True, auto_save: bool = True) ->
         "rag_hits": rag_hits,
         "audit_record": audit_record,
         "llm_used": llm_used,
+        "llm_provider": backend["provider"] if llm_used else None,
+        "llm_model": backend["model"] if llm_used else None,
     }

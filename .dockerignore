@@ -1,0 +1,11 @@
+# Exclude heavy local artifacts, virtualenv, DB & secrets from cloud container
+*
+!app.py
+!requirements.txt
+!finai/
+!rag_docs/
+!demo_data/
+!.streamlit/
+.streamlit/secrets.toml
+**/__pycache__/
+**/*.py[cod]

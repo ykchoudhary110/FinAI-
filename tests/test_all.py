@@ -406,3 +406,120 @@ class TestRAGChatbotAndAudit:
         res = scan_invoice_image(buf.getvalue())
         assert res["avg_confidence"] > 50.0
         assert res["amount"] == 59000.0
+
+
+class TestCloudVsLocalModelRouting:
+    def test_local_mode_isolates_from_gemini_even_with_key(self, monkeypatch):
+        import finai.local_model as lm
+
+        for var in ("SPACE_ID", "SPACE_HOST", "HF_SPACE", "STREAMLIT_SHARING_MODE", "IS_STREAMLIT_CLOUD", "FINAI_DEPLOY_MODE"):
+            monkeypatch.delenv(var, raising=False)
+        monkeypatch.setenv("GEMINI_API_KEY", "AIzaShouldNotBeUsedLocally")
+        lm.reset_runtime_cache()
+
+        assert lm.is_deployment_site() is False
+        info = lm.backend_info()
+        assert info["deploy_mode"] == "local"
+        assert info["provider"] == "ollama"
+        assert info["toggle_label"] == "Ollama Synthesis"
+
+    def test_cloud_mode_graceful_fallback_when_key_missing(self, monkeypatch):
+        import finai.local_model as lm
+
+        monkeypatch.setenv("SPACE_ID", "ykchoudhary110/finai-enterprise")
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+        monkeypatch.delenv("FINAI_DEPLOY_MODE", raising=False)
+        lm.reset_runtime_cache()
+
+        assert lm.is_deployment_site() is True
+        online, msg = lm.status()
+        assert online is False
+        assert "GEMINI_API_KEY" in msg
+        info = lm.backend_info()
+        assert info["deploy_mode"] == "cloud"
+        assert info["provider"] == "gemini"
+        assert info["toggle_label"] == "Gemini Synthesis"
+
+    def test_cloud_gemini_discovery_429_fallback_and_ui_label(self, monkeypatch):
+        import io
+        import json
+        import urllib.error
+        import urllib.request
+        import finai.local_model as lm
+
+        monkeypatch.setenv("FINAI_DEPLOY_MODE", "cloud")
+        monkeypatch.setenv("GEMINI_API_KEY", "AIzaFakeCloudTestKey")
+        monkeypatch.delenv("GEMINI_MODEL", raising=False)
+        lm.reset_runtime_cache()
+
+        class _FakeResponse:
+            def __init__(self, body: dict):
+                self._raw = json.dumps(body).encode("utf-8")
+
+            def read(self):
+                return self._raw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        calls = []
+
+        def fake_urlopen(req, timeout=10):
+            url = req.full_url
+            calls.append(url)
+            if url.endswith("/models?pageSize=100"):
+                return _FakeResponse(
+                    {
+                        "models": [
+                            {"name": "models/gemini-4-carbon", "supportedGenerationMethods": ["generateContent"]},
+                            {"name": "models/gemini-3.8-flash-lite-tts", "supportedGenerationMethods": ["generateContent"]},
+                            {"name": "models/gemini-3.5-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+                            {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
+                        ]
+                    }
+                )
+            if "gemini-3.8-flash:generateContent" in url:
+                raise urllib.error.HTTPError(url, 429, "Too Many Requests", {}, io.BytesIO(b"rate limit"))
+            if "gemini-3.5-flash-lite:generateContent" in url:
+                return _FakeResponse(
+                    {
+                        "candidates": [
+                            {
+                                "content": {
+                                    "parts": [
+                                        {"text": "internal thought", "thought": True},
+                                        {"text": "Sec 87A rebate applies cleanly under Finance Act 2025."},
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                )
+            raise AssertionError(f"Unexpected URL {url}")
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+        models = lm.list_models()
+        assert models == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+        assert lm.backend_info()["short_label"] == "gemini-3.8-flash"
+
+        reply = lm.generate("Explain Sec 87A rebate", system="Be concise.")
+        assert reply == "Sec 87A rebate applies cleanly under Finance Act 2025."
+        # After 429 fallback to gemini-3.5-flash-lite, top-page backend indicator tracks it cleanly
+        info_after = lm.backend_info()
+        assert info_after["online"] is True
+        assert info_after["short_label"] == "gemini-3.5-flash-lite"
+
+        from pathlib import Path
+        from streamlit.testing.v1 import AppTest
+
+        app_file = Path(__file__).resolve().parent.parent / "app.py"
+        at = AppTest.from_file(str(app_file)).run(timeout=30)
+        assert not at.exception
+        rendered_html = " ".join(str(getattr(el.proto, "body", "")) for el in at.get("html"))
+        assert "gemini-3.5-flash-lite" in rendered_html
+        lm.reset_runtime_cache()
