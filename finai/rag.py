@@ -15,6 +15,7 @@ import math
 import os
 import re
 import sqlite3
+import threading
 import time
 from collections import Counter
 from datetime import datetime, timezone
@@ -732,6 +733,13 @@ STATUTORY_CORPUS: list[dict[str, str]] = [
 
 _EMBEDDER = None
 _VEC_CACHE: dict[str, Any] = {"ids": [], "matrix": None, "count": 0}
+_VEC_BG_LOCK = threading.Lock()
+_VEC_BG_RUNNING = False
+
+
+def _prefer_background_vectors() -> bool:
+    from finai.local_model import is_deployment_site
+    return is_deployment_site()
 
 
 def _get_embedder():
@@ -805,10 +813,16 @@ def _extract_file_chunks(path: Path) -> list[dict[str, str]]:
             from pypdf import PdfReader
             reader = PdfReader(str(path))
             pages_txt = []
+            char_budget = 0
             for i, page in enumerate(reader.pages[:120]):
                 ptxt = page.extract_text() or ""
                 if len(ptxt.strip()) > 60:
-                    pages_txt.append(f"[Page {i+1}] " + ptxt)
+                    entry = f"[Page {i+1}] " + ptxt
+                    pages_txt.append(entry)
+                    char_budget += len(entry)
+                    # Chunk loop retains at most 60 chunks (~52k chars) plus up to 25k header trim
+                    if char_budget >= 85000:
+                        break
             text = _clean_cbic_or_web_text("\n".join(pages_txt))
         except Exception:
             return []
@@ -880,7 +894,54 @@ def _invalidate_vector_cache() -> None:
     _VEC_CACHE["count"] = 0
 
 
-def ensure_indexed(force: bool = False, build_vectors: bool = True) -> dict[str, Any]:
+def _build_missing_vectors() -> int:
+    """Compute BGE-small dense vectors without holding a SQLite write lock during CPU inference."""
+    embedder = _get_embedder()
+    if embedder is None:
+        return 0
+    with _conn() as conn:
+        rows = conn.execute("SELECT doc_id, section_header, topic_tags, body_text FROM rag_chunks").fetchall()
+    if not rows:
+        return 0
+    texts = [f"{r[1]} | {r[2]} | {r[3]}" for r in rows]
+    embeddings = list(embedder.embed(texts, batch_size=32))
+    records = []
+    for (doc_id, _, _, _), emb in zip(rows, embeddings):
+        arr = np.asarray(emb, dtype=np.float32)
+        norm = float(np.linalg.norm(arr)) or 1.0
+        records.append((doc_id, EMBED_MODEL_NAME, (arr / norm).tobytes()))
+    with _conn() as conn:
+        conn.execute("DELETE FROM rag_vectors")
+        conn.executemany("INSERT INTO rag_vectors (doc_id, model, vec) VALUES (?, ?, ?)", records)
+    _invalidate_vector_cache()
+    return len(records)
+
+
+def _start_background_vector_build() -> None:
+    global _VEC_BG_RUNNING
+    with _VEC_BG_LOCK:
+        if _VEC_BG_RUNNING:
+            return
+        _VEC_BG_RUNNING = True
+
+    def _worker() -> None:
+        global _VEC_BG_RUNNING
+        try:
+            _build_missing_vectors()
+        except Exception:
+            pass
+        finally:
+            with _VEC_BG_LOCK:
+                _VEC_BG_RUNNING = False
+
+    threading.Thread(target=_worker, name="finai-vector-warmup", daemon=True).start()
+
+
+def ensure_indexed(
+    force: bool = False,
+    build_vectors: bool = True,
+    background_vectors: bool = False,
+) -> dict[str, Any]:
     """Ensure curated corpus, `rag_docs/` files, and dense ONNX vectors are indexed in SQLite."""
     RAG_DOCS_DIR.mkdir(exist_ok=True)
     disk_files = sorted(
@@ -922,44 +983,36 @@ def ensure_indexed(force: bool = False, build_vectors: bool = True) -> dict[str,
             existing_count = len(all_docs)
             vec_count = 0
 
-        # Build dense vector embeddings if missing & fastembed available
-        if build_vectors and vec_count != existing_count:
-            embedder = _get_embedder()
-            if embedder is not None:
-                rows = conn.execute("SELECT doc_id, section_header, topic_tags, body_text FROM rag_chunks").fetchall()
-                texts = [f"{r[1]} | {r[2]} | {r[3]}" for r in rows]
-                embeddings = list(embedder.embed(texts, batch_size=32))
-                conn.execute("DELETE FROM rag_vectors")
-                for (doc_id, _, _, _), emb in zip(rows, embeddings):
-                    arr = np.asarray(emb, dtype=np.float32)
-                    norm = float(np.linalg.norm(arr)) or 1.0
-                    arr = arr / norm
-                    conn.execute(
-                        "INSERT INTO rag_vectors (doc_id, model, vec) VALUES (?, ?, ?)",
-                        (doc_id, EMBED_MODEL_NAME, arr.tobytes()),
-                    )
-                vec_count = len(rows)
-                _invalidate_vector_cache()
+    if build_vectors and vec_count != existing_count:
+        if background_vectors:
+            _start_background_vector_build()
+        else:
+            built = _build_missing_vectors()
+            if built:
+                vec_count = built
 
-        return {"total_chunks": existing_count, "files_indexed": len(disk_files), "vector_count": vec_count}
+    return {"total_chunks": existing_count, "files_indexed": len(disk_files), "vector_count": vec_count}
 
 
 def _dense_vector_scores(query: str) -> dict[str, float]:
     """Compute exact cosine similarity across ALL indexed chunks using precomputed BGE-small ONNX vectors."""
-    embedder = _get_embedder()
-    if embedder is None:
-        return {}
-
-    with _conn() as conn:
-        if _VEC_CACHE["matrix"] is None:
+    if _VEC_CACHE["matrix"] is None:
+        with _conn() as conn:
             rows = conn.execute("SELECT doc_id, vec FROM rag_vectors WHERE model = ?", (EMBED_MODEL_NAME,)).fetchall()
             if not rows:
                 return {}
-            ids = [r[0] for r in rows]
-            mat = np.vstack([np.frombuffer(r[1], dtype=np.float32) for r in rows])
-            _VEC_CACHE["ids"] = ids
-            _VEC_CACHE["matrix"] = mat
-            _VEC_CACHE["count"] = len(ids)
+            _VEC_CACHE["ids"] = [r[0] for r in rows]
+            _VEC_CACHE["matrix"] = np.vstack([np.frombuffer(r[1], dtype=np.float32) for r in rows])
+            _VEC_CACHE["count"] = len(_VEC_CACHE["ids"])
+
+    ids = _VEC_CACHE["ids"]
+    mat = _VEC_CACHE["matrix"]
+    if mat is None or len(ids) == 0:
+        return {}
+
+    embedder = _get_embedder()
+    if embedder is None:
+        return {}
 
     ids = _VEC_CACHE["ids"]
     mat = _VEC_CACHE["matrix"]
@@ -1020,7 +1073,7 @@ def search_hybrid(
 ) -> list[dict[str, Any]]:
     """Hybrid offline RAG fusing Paper Eq.(1) structural weighting + ONNX vector similarity + FTS5 BM25."""
     t0 = time.perf_counter()
-    ensure_indexed()
+    ensure_indexed(background_vectors=_prefer_background_vectors())
     raw_tokens = tokenize(query)
     if not raw_tokens:
         return []
@@ -1131,7 +1184,7 @@ def compare_retrieval_modes(query: str, top_k: int = 3) -> dict[str, list[dict[s
 
 def list_documents() -> dict[str, list[dict[str, Any]]]:
     """Return itemized document registries for both curated statutes and public/uploaded files."""
-    ensure_indexed()
+    ensure_indexed(background_vectors=_prefer_background_vectors())
     with _conn() as conn:
         manifest = conn.execute(
             "SELECT filename, size, chunks, indexed_at FROM rag_manifest ORDER BY filename ASC"
@@ -1162,7 +1215,7 @@ def list_documents() -> dict[str, list[dict[str, Any]]]:
 
 def get_document_chunks(doc_filter: str, limit: int = 20) -> list[dict[str, str]]:
     """Retrieve chunks belonging to a specific document filename or DOC_ ID."""
-    ensure_indexed()
+    ensure_indexed(background_vectors=_prefer_background_vectors())
     with _conn() as conn:
         rows = conn.execute(
             "SELECT doc_id, section_header, source_url, body_text FROM rag_chunks WHERE doc_id = ? OR source_url LIKE ? LIMIT ?",
@@ -1182,12 +1235,18 @@ def delete_document(filename: str) -> bool:
 
 
 def stats() -> dict[str, Any]:
-    info = ensure_indexed()
+    info = ensure_indexed(background_vectors=_prefer_background_vectors())
+    if info["vector_count"] > 0:
+        vec_model = EMBED_MODEL_NAME
+    elif _VEC_BG_RUNNING:
+        vec_model = "Building BGE-small vectors..."
+    else:
+        vec_model = "FTS5 + TF-IDF Hybrid"
     return {
         "total_chunks": info["total_chunks"],
         "curated_statutes": len(STATUTORY_CORPUS),
         "public_files": info["files_indexed"],
         "vector_count": info["vector_count"],
-        "vector_model": vector_engine_name(),
+        "vector_model": vec_model,
         "rag_docs_dir": str(RAG_DOCS_DIR),
     }

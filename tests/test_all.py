@@ -523,3 +523,30 @@ class TestCloudVsLocalModelRouting:
         rendered_html = " ".join(str(getattr(el.proto, "body", "")) for el in at.get("html"))
         assert "gemini-3.5-flash-lite" in rendered_html
         lm.reset_runtime_cache()
+
+    def test_cloud_cold_boot_non_blocking_indexing(self, monkeypatch, tmp_path):
+        import time
+        import finai.rag as rag
+
+        cold_db = tmp_path / "cold_cloud.db"
+        monkeypatch.setattr(rag, "DB_PATH", cold_db)
+        monkeypatch.setattr(rag, "_VEC_CACHE", {"ids": [], "matrix": None, "count": 0})
+        monkeypatch.setenv("FINAI_DEPLOY_MODE", "cloud")
+
+        bg_calls = []
+        monkeypatch.setattr(rag, "_start_background_vector_build", lambda: bg_calls.append(True))
+        monkeypatch.setattr(
+            rag,
+            "_build_missing_vectors",
+            lambda: (_ for _ in ()).throw(AssertionError("Vector build should not run synchronously in cloud cold boot")),
+        )
+
+        info = rag.ensure_indexed(build_vectors=True, background_vectors=True)
+
+        assert info["total_chunks"] >= 52
+        assert info["vector_count"] == 0
+        assert bg_calls == [True]
+
+        hits = rag.search_hybrid("section 87a rebate marginal relief", top_k=3)
+        assert hits and any("87A" in (h["title"] + h["content"]) for h in hits)
+        monkeypatch.setattr(rag, "_VEC_CACHE", {"ids": [], "matrix": None, "count": 0})

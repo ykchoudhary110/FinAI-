@@ -68,7 +68,7 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-ensure_indexed()
+ensure_indexed(background_vectors=is_deployment_site())
 
 WORKSPACES = [
     "Overview",
