@@ -13,7 +13,7 @@ from finai.catalog import CATALOG, DATASET_VERSION, by_code
 from finai.chatbot import answer_query
 from finai.gst_engine import resolve_rate
 from finai.legal_sources import refresh as refresh_legal_sources
-from finai.local_model import backend_info, is_deployment_site
+from finai.local_model import backend_info, ensure_local_ollama, is_deployment_site
 from finai.ocr import ocr_available, scan_invoice_image, scan_invoice_pdf
 from finai.parser import parse_transaction
 from finai.rag import (
@@ -69,6 +69,9 @@ st.set_page_config(
 )
 
 ensure_indexed(background_vectors=is_deployment_site())
+if not is_deployment_site() and not st.session_state.get("_ollama_boot_checked"):
+    st.session_state["_ollama_boot_checked"] = True
+    ensure_local_ollama(timeout_s=10.0)
 
 WORKSPACES = [
     "Overview",

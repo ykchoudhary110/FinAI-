@@ -542,8 +542,9 @@ namespace FinAISetup
         {
             try
             {
-                string escaped = _installDir.Replace("'", "''");
-                string ps = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*" + escaped + "*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
+                int selfPid = Process.GetCurrentProcess().Id;
+                string escapedApp = _appDir.Replace("'", "''");
+                string ps = "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne " + selfPid + " -and $_.Name -match '^python' -and ($_.CommandLine -like '*" + escapedApp + "*' -or $_.ExecutablePath -like '*" + escapedApp + "*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
                 RunCommand("powershell.exe", "-NoProfile -WindowStyle Hidden -Command \"" + ps + "\"", _installDir, 10000, false);
             }
             catch { }
@@ -721,9 +722,8 @@ namespace FinAISetup
                 {
                     Process.Start(new ProcessStartInfo(ollamaExe, "serve")
                     {
-                        CreateNoWindow = true,
                         WindowStyle = ProcessWindowStyle.Hidden,
-                        UseShellExecute = false
+                        UseShellExecute = true
                     });
                     for (int i = 0; i < 30; i++)
                     {

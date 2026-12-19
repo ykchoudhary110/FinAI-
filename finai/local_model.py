@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
+import subprocess
 import time
 from typing import Any
 import urllib.error
@@ -241,6 +243,50 @@ def list_models() -> list[str]:
         models = []
     _OLLAMA_TAG_CACHE.update({"fetched_at": now, "models": models})
     return list(models)
+
+
+def ensure_local_ollama(timeout_s: float = 10.0) -> bool:
+    """Start local Ollama server detached if installed locally and not yet listening."""
+    if is_deployment_site() or os.environ.get("PYTEST_CURRENT_TEST"):
+        return False
+    _OLLAMA_TAG_CACHE["fetched_at"] = 0.0
+    if list_models():
+        return True
+
+    candidates = [
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe"),
+        shutil.which("ollama") or "",
+    ]
+    ollama_exe = next((p for p in candidates if p and os.path.isfile(p)), "")
+    if not ollama_exe:
+        return False
+
+    try:
+        flags = 0
+        if os.name == "nt":
+            flags = (
+                getattr(subprocess, "DETACHED_PROCESS", 0)
+                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            )
+        subprocess.Popen(
+            [ollama_exe, "serve"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+            close_fds=(os.name != "nt"),
+        )
+    except Exception:
+        return False
+
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        time.sleep(0.35)
+        _OLLAMA_TAG_CACHE["fetched_at"] = 0.0
+        if list_models():
+            return True
+    return False
 
 
 def _pick_gemini_model(models: list[str]) -> str | None:

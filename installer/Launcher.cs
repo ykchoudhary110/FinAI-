@@ -35,17 +35,22 @@ namespace FinAILauncher
             Application.SetCompatibleTextRenderingDefault(false);
 
             string installDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+            bool noBrowser = false;
             if (args != null && args.Length > 0)
             {
-                string first = (args[0] ?? "").Trim().ToLowerInvariant();
-                if (first == "--uninstall" || first == "/uninstall")
+                foreach (string raw in args)
                 {
-                    RunUninstall(installDir);
-                    return;
+                    string flag = (raw ?? "").Trim().ToLowerInvariant();
+                    if (flag == "--uninstall" || flag == "/uninstall")
+                    {
+                        RunUninstall(installDir);
+                        return;
+                    }
+                    if (flag == "--no-browser") noBrowser = true;
                 }
             }
 
-            using (var form = new SplashForm(installDir))
+            using (var form = new SplashForm(installDir, noBrowser))
             {
                 Application.Run(form);
             }
@@ -63,8 +68,9 @@ namespace FinAILauncher
 
             try
             {
-                string escaped = installDir.Replace("'", "''");
-                string ps = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*" + escaped + "*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
+                int selfPid = Process.GetCurrentProcess().Id;
+                string appPath = Path.Combine(installDir, "app").Replace("'", "''");
+                string ps = "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne " + selfPid + " -and $_.Name -match '^python' -and ($_.CommandLine -like '*" + appPath + "*' -or $_.ExecutablePath -like '*" + appPath + "*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
                 var stopPsi = new ProcessStartInfo("powershell.exe", "-NoProfile -WindowStyle Hidden -Command \"" + ps + "\"")
                 {
                     CreateNoWindow = true,
@@ -117,15 +123,17 @@ namespace FinAILauncher
     {
         private readonly string _installDir;
         private readonly string _appDir;
+        private readonly bool _noBrowser;
         private readonly Label _statusLabel;
         private readonly ProgressBar _progressBar;
         private readonly Button _cancelButton;
         private volatile bool _cancelled;
 
-        public SplashForm(string installDir)
+        public SplashForm(string installDir, bool noBrowser)
         {
             _installDir = installDir;
             _appDir = Path.Combine(installDir, "app");
+            _noBrowser = noBrowser;
 
             Text = "FinAI Enterprise";
             FormBorderStyle = FormBorderStyle.None;
@@ -269,7 +277,7 @@ namespace FinAILauncher
             {
                 BeginInvoke((MethodInvoker)delegate
                 {
-                    OpenAppWindow("http://127.0.0.1:" + port);
+                    if (!_noBrowser) OpenAppWindow("http://127.0.0.1:" + port);
                     Close();
                 });
             }
@@ -298,14 +306,14 @@ namespace FinAILauncher
                 if (existingPort > 0 && IsHealthOk(existingPort))
                 {
                     SetStatus("Connecting to active FinAI session...");
-                    EnsureOllamaStarted();
+                    StartOllamaIfInstalled();
                     CompleteAndOpen(existingPort);
                     return;
                 }
 
                 if (_cancelled) return;
-                SetStatus("Starting local AI assistant service (if installed)...");
-                EnsureOllamaStarted();
+                SetStatus("Starting local AI service & compliance engine...");
+                bool hasOllama = StartOllamaIfInstalled();
 
                 if (_cancelled) return;
                 int port = FindFreePort(8511, 8530);
@@ -325,15 +333,14 @@ namespace FinAILauncher
                     "set FINAI_DEPLOY_MODE=local\r\n" +
                     "set PYTHONUTF8=1\r\n" +
                     "cd /d \"" + _appDir + "\"\r\n" +
-                    "\"" + pythonExe + "\" -m streamlit run \"" + appPy + "\" --server.port " + port + " --server.address 127.0.0.1 --server.headless true --browser.gatherUsageStats false > \"" + logFile + "\" 2>&1\r\n";
+                    "\"" + pythonExe + "\" -m streamlit run \"" + appPy + "\" --server.port " + port + " --server.address 127.0.0.1 --server.headless true --browser.gatherUsageStats false <nul > \"" + logFile + "\" 2>&1\r\n";
                 File.WriteAllText(cmdScript, cmdBody, new UTF8Encoding(false));
 
                 var psi = new ProcessStartInfo("cmd.exe", "/c call \"" + cmdScript + "\"")
                 {
                     WorkingDirectory = _appDir,
-                    CreateNoWindow = true,
                     WindowStyle = ProcessWindowStyle.Hidden,
-                    UseShellExecute = false
+                    UseShellExecute = true
                 };
                 Process serverProc = Process.Start(psi);
 
@@ -343,6 +350,16 @@ namespace FinAILauncher
                     if (_cancelled) return;
                     if (IsHealthOk(port))
                     {
+                        if (hasOllama && !IsOllamaResponding())
+                        {
+                            SetStatus("Waiting for local Ollama AI service...");
+                            DateTime ollamaWait = DateTime.UtcNow.AddSeconds(5);
+                            while (DateTime.UtcNow < ollamaWait && !IsOllamaResponding())
+                            {
+                                if (_cancelled) return;
+                                Thread.Sleep(350);
+                            }
+                        }
                         SetStatus("Opening FinAI Enterprise...");
                         CompleteAndOpen(port);
                         return;
@@ -438,27 +455,29 @@ namespace FinAILauncher
             }
         }
 
-        private static void EnsureOllamaStarted()
+        private static bool StartOllamaIfInstalled()
         {
-            if (IsOllamaResponding()) return;
+            if (IsOllamaResponding()) return true;
             string localOllama = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Programs", "Ollama", "ollama.exe"
             );
             string exe = File.Exists(localOllama) ? localOllama : FindOnPath("ollama.exe");
-            if (string.IsNullOrEmpty(exe)) return;
+            if (string.IsNullOrEmpty(exe)) return false;
 
             try
             {
                 Process.Start(new ProcessStartInfo(exe, "serve")
                 {
-                    CreateNoWindow = true,
                     WindowStyle = ProcessWindowStyle.Hidden,
-                    UseShellExecute = false
+                    UseShellExecute = true
                 });
-                Thread.Sleep(900);
+                return true;
             }
-            catch { }
+            catch
+            {
+                return false;
+            }
         }
 
         private static string FindOnPath(string exeName)

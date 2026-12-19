@@ -5,5 +5,9 @@ if not exist ".venv\Scripts\python.exe" (
   pause
   exit /b 1
 )
+if exist "%LOCALAPPDATA%\Programs\Ollama\ollama.exe" (
+  start "" /B "%LOCALAPPDATA%\Programs\Ollama\ollama.exe" serve >nul 2>&1
+  timeout /t 2 /nobreak >nul
+)
 .venv\Scripts\python.exe -m streamlit run app.py
 pause
