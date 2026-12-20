@@ -680,7 +680,7 @@ namespace FinAISetup
                 venvPython,
                 "-c \"from finai.rag import ensure_indexed; print(ensure_indexed())\"",
                 _appDir,
-                600000,
+                1200000,
                 true
             );
             if (exit != 0)

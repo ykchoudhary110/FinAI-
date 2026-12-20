@@ -19,16 +19,17 @@ from finai.rules import (
     presumptive_44ad,
     presumptive_44ada,
     rule_88a_setoff,
+    tds_estimate,
 )
 from finai.storage import save
 from finai.validators import validate_gst, validate_income_tax, validate_rule_88a
 
-SYSTEM_PROMPT = """You are FinAI CA Pro, an offline Indian Tax and GST advisory engine.
+SYSTEM_PROMPT = """You are FinAI CA Pro, an offline Indian Chartered Accountant and Tax/GST advisory engine.
 STRICT OPERATING CONSTRAINTS:
 1. Never compute, adjust, or alter any Rupee figure or tax percentage yourself.
 2. Explain using strictly the Verified Deterministic Engine Results and Retrieved Statutory RAG Excerpts supplied below.
-3. Cite exact legal provisions (e.g., Sec 115BAC, Sec 87A, CGST Sec 17(5), Rule 88A) in concise executive bullet points.
-4. Do not use emojis or casual filler. Keep tone institutional and clear."""
+3. Structure reasoning cleanly like a practicing CA: (a) Governing Statute & Applicability, (b) Conditions / Thresholds, (c) Verified Numbers & Rationale, (d) Actionable Compliance Step.
+4. Cite exact sections (e.g., Sec 115BAC, Sec 87A, Sec 194J, Sec 44AB/63, CGST Sec 17(5), Rule 88A) cleanly without emojis or filler."""
 
 
 def _parse_indian_number(num_str: str, unit: str | None) -> float:
@@ -119,7 +120,9 @@ def _detect_and_compute(query: str) -> dict[str, Any]:
 
         if candidates:
             item = candidates[0]
-            rate_info = resolve_rate(item["code"], is_interstate=interstate)
+            date_m = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", query)
+            tx_date = date_m.group(1) if date_m else None
+            rate_info = resolve_rate(item["code"], transaction_date=tx_date, is_interstate=interstate)
             calc = gst_reverse(amt, rate_info.rate, interstate) if is_reverse else gst(amt, rate_info.rate, interstate)
             val = validate_gst(
                 calc["taxable_value"], calc["gst_amount"], calc["cgst"], calc["sgst"], calc["igst"], calc["invoice_total"], interstate
@@ -194,7 +197,25 @@ def _detect_and_compute(query: str) -> dict[str, Any]:
 
     if "44ad" in q and amounts:
         to = max(amounts)
-        return {"intent": "presumptive_44ad", "engine": "presumptive_44ad", "calc": presumptive_44ad(to, 0.0)}
+        calc = presumptive_44ad(0.0, to) if "cash" in q else presumptive_44ad(to, 0.0)
+        return {"intent": "presumptive_44ad", "engine": "presumptive_44ad", "calc": calc}
+
+    # 5b. TDS Deterministic Calculation Intent
+    if any(w in q for w in ("tds", "194j", "194c", "194i", "194h", "deducted at source")) and amounts:
+        gross_pay = max(amounts)
+        if "194j" in q and ("tech" in q or "call" in q):
+            sec = "194J_TECH"
+        elif "194c" in q and any(w in q for w in ("company", "firm", "corp", "pvt", "ltd")):
+            sec = "194C_CORP"
+        elif "194c" in q:
+            sec = "194C_IND"
+        elif "194i" in q or "rent" in q:
+            sec = "194I_PROP"
+        elif "194h" in q or "commission" in q or "brokerage" in q:
+            sec = "194H"
+        else:
+            sec = "194J_PROF"
+        return {"intent": "tds_calculation", "engine": "tds_estimate", "calc": tds_estimate(gross_pay, sec)}
 
     # 6. EMI Calculation
     if "emi" in q and amounts:
@@ -287,7 +308,22 @@ def _format_deterministic_reply(query: str, computation: dict[str, Any], rag_hit
 
     elif intent == "presumptive_44ad":
         c = computation["calc"]
-        lines.append(f"#### Presumptive Taxation — Section 44AD\n- **Digital Profit (6%):** Rs {c['digital_profit']:,.2f}\n- **Total Deemed Profit:** **Rs {c['total_profit']:,.2f}**")
+        lines.append(
+            f"#### Presumptive Taxation — Section 44AD\n"
+            f"- **Digital Profit (6%):** Rs {c['digital_profit']:,.2f}\n"
+            f"- **Cash Profit (8%):** Rs {c['cash_profit']:,.2f}\n"
+            f"- **Total Deemed Profit:** **Rs {c['total_profit']:,.2f}**"
+        )
+
+    elif intent == "tds_calculation":
+        c = computation["calc"]
+        lines.append(
+            f"#### Verified TDS Computation — {c['description']}\n"
+            f"- **Gross Payment:** Rs {c['gross_payment']:,.2f}\n"
+            f"- **Applicable TDS Rate:** {c['tds_rate_pct']}%\n"
+            f"- **TDS Deducted:** **Rs {c['tds_deducted']:,.2f}**\n"
+            f"- **Net Payable After TDS:** **Rs {c['net_payable']:,.2f}**"
+        )
 
     elif intent == "emi_calculation":
         c = computation["calc"]

@@ -550,3 +550,43 @@ class TestCloudVsLocalModelRouting:
         hits = rag.search_hybrid("section 87a rebate marginal relief", top_k=3)
         assert hits and any("87A" in (h["title"] + h["content"]) for h in hits)
         monkeypatch.setattr(rag, "_VEC_CACHE", {"ids": [], "matrix": None, "count": 0})
+
+    def test_ocr_invoice_no_kerning_recovery(self):
+        from finai.ocr import extract_invoice_fields
+
+        sample = (
+            "TAX INVOICE\n"
+            "GSTIN: 27ABCDE1234F1Z5\n"
+            "Invoice No: INV-2026-10 1\n"
+            "Date: 2025-09-22\n"
+            "Grand Total: Rs 1,18,000.00\n"
+        )
+        res = extract_invoice_fields(sample)
+        assert res["invoice_no"] == "INV-2026-101"
+        assert res["gstins"] == ["27ABCDE1234F1Z5"]
+        assert res["amount"] == 118000.0
+
+    def test_chatbot_tds_and_temporal_gst(self):
+        from finai.chatbot import answer_query
+
+        tds_r = answer_query("Calculate TDS 194J on Rs 1,50,000 professional fees", use_ollama=False, auto_save=False)
+        assert tds_r["computation"]["intent"] == "tds_calculation"
+        assert tds_r["computation"]["calc"]["net_payable"] == 135000.0
+
+        pre_r = answer_query("Sold cement Rs 1,00,000 on 2025-09-21", use_ollama=False, auto_save=False)
+        post_r = answer_query("Sold cement Rs 1,00,000 on 2025-09-22", use_ollama=False, auto_save=False)
+        assert pre_r["computation"]["rate_info"]["rate"] == 28.0
+        assert post_r["computation"]["rate_info"]["rate"] == 18.0
+
+    def test_rag_unique_doc_ids_for_similar_filenames(self, tmp_path):
+        from finai.rag import _extract_file_chunks
+
+        f1 = tmp_path / "gstc_flyer_composite_mixed_supply.txt"
+        f2 = tmp_path / "gstc_flyer_composition_scheme.txt"
+        f1.write_text("Composite supply taxability rules under CGST Act section 8 " * 8, encoding="utf-8")
+        f2.write_text("Composition levy scheme threshold under CGST Act section 10 " * 8, encoding="utf-8")
+        c1 = _extract_file_chunks(f1)
+        c2 = _extract_file_chunks(f2)
+        assert c1 and c2
+        assert c1[0]["doc_id"] != c2[0]["doc_id"]
+

@@ -80,6 +80,13 @@ SYNONYM_MAP = {
     "eway": ["e-way", "138", "50000"],
     "ewb": ["e-way", "138", "50000"],
     "nps": ["80ccd", "pension", "14"],
+    "audit": ["44ab", "63", "3cd", "turnover", "icai"],
+    "44ab": ["audit", "63", "3cd", "turnover"],
+    "rcm": ["reverse", "charge", "9(3)", "9(4)"],
+    "composition": ["levy", "10", "cmp", "turnover"],
+    "gstr9": ["annual", "return", "44", "gstr-9", "9c"],
+    "gstr-9": ["annual", "return", "44", "9c"],
+    "works": ["contract", "17(5)(c)", "valuation"],
 }
 
 STATUTORY_CORPUS: list[dict[str, str]] = [
@@ -837,12 +844,13 @@ def _extract_file_chunks(path: Path) -> list[dict[str, str]]:
     max_chunks = 60
     idx = 0
     c_no = 0
+    clean_slug = re.sub(r"[^a-zA-Z0-9_]+", "_", path.stem).strip("_")[:48]
     while idx < len(text) and c_no < max_chunks:
         part = text[idx:idx + chunk_size].strip()
         if len(part) >= 80:
             c_no += 1
             chunks.append({
-                "doc_id": f"FILE_{path.stem[:18]}_{c_no:02d}",
+                "doc_id": f"FILE_{clean_slug}_{c_no:02d}",
                 "section_header": f"{stem} (Part {c_no})",
                 "act_title": f"Public / Uploaded Document: {name}",
                 "topic_tags": f"{stem.lower()} {name.lower()} statutory official document",

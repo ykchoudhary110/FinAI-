@@ -45,12 +45,17 @@ def extract_invoice_fields(raw_text: str) -> dict[str, Any]:
             compact = re.sub(r"[^A-Z0-9]", "", line.upper())
             gstins.extend(re.findall(r"\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]", compact))
 
-    # Single-line invoice number match (avoid jumping across newlines to 'Supplier')
-    inv_match = re.search(
-        r"(?:inv(?:oice)?|bill|receipt)[^\S\r\n]*(?:no\.?|number|#|id)[^\S\r\n]*[:\-]?[^\S\r\n]*([A-Z0-9][A-Z0-9\-/]{2,24})",
-        raw_text,
-        re.I,
-    )
+    # Single-line invoice number match (compact single kerning spaces inside serial suffixes)
+    inv_pat = r"(?:inv(?:oice)?|bill|receipt)[^\S\r\n]*(?:no\.?|number|#|id)[^\S\r\n]*[:\-]?[^\S\r\n]*([A-Z0-9][A-Z0-9\-/]{2,24})"
+    inv_match = None
+    for line in raw_text.splitlines():
+        if re.search(r"\b(?:inv(?:oice)?|bill|receipt)\b", line, re.I):
+            compacted_line = re.sub(r"(?<=[A-Z0-9\-/])\s+(?=\d{1,3}\b)", "", line.strip())
+            inv_match = re.search(inv_pat, compacted_line, re.I)
+            if inv_match:
+                break
+    if inv_match is None:
+        inv_match = re.search(inv_pat, raw_text, re.I)
     date_match = re.search(r"\b(\d{4}-\d{2}-\d{2}|\d{2}[/-]\d{2}[/-]\d{4})\b", raw_text)
 
     # Prefer total/grand total line for invoice amount if present
